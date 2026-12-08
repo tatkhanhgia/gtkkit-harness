@@ -1,0 +1,7 @@
+[
+  { "id": "agents", "title": "AI agent adapters" },
+  { "id": "methodology", "title": "Coding methodology" },
+  { "id": "git", "title": "Git safety and workflow" },
+  { "id": "checks", "title": "Lint and CI checks" },
+  { "id": "tools", "title": "Tools and MCP servers" }
+]

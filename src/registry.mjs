@@ -21,8 +21,9 @@ export const ID_RE = /^[a-z][a-z0-9-]{1,39}$/;
 const ENFORCEMENT = ["text-only", "hook", "lint", "ci", "test"];
 const MODULE_FIELDS = [
   "id", "title", "description", "enforcement", "enforcementNote",
-  "required", "requires", "skillLinkDirs", "jsonMerge", "params", "index",
+  "required", "requires", "skillLinkDirs", "jsonMerge", "params", "index", "group",
 ];
+const GROUP_FIELDS = ["id", "title"];
 const OP_FIELDS = ["file", "op", "pointer", "key", "value", "createFile", "ifModules", "onConflict"];
 const PARAM_FIELDS = ["name", "prompt", "pattern", "default", "suggest"];
 const PARAM_NAME_RE = /^[a-zA-Z][a-zA-Z0-9]{0,39}$/;
@@ -171,6 +172,9 @@ async function loadModule(modulesDir, id) {
   if (meta.index !== undefined && !Object.hasOwn(INDEXERS, meta.index)) {
     fail(`${where}: "index" must be one of ${Object.keys(INDEXERS).join(", ")}`);
   }
+  if (meta.group !== undefined && (required || typeof meta.group !== "string")) {
+    fail(`${where}: "group" must be a group id, and only on an optional module`);
+  }
 
   const managed = await readTree(path.join(dir, "managed"), `${id}/managed`);
   const blocks = new Map();
@@ -200,6 +204,7 @@ async function loadModule(modulesDir, id) {
     seeded,
     params: loadParams(meta.params === undefined ? [] : meta.params, seeded, id),
     index: meta.index ?? null,
+    group: meta.group ?? null,
     blocks,
     skills,
   };
@@ -296,7 +301,36 @@ export async function loadRegistry(modulesDir) {
       if (!isStringArray(ids) || !ids.every((id) => modules.has(id))) fail(`preset "${name}" names unknown modules`);
     }
   }
-  return { modules, presets };
+  const groups = await loadGroups(modulesDir, entries, modules);
+  return { modules, presets, groups };
+}
+
+// modules/groups.json: [{"id", "title"}] in display order. Each optional module
+// names its group; one without a group is listed under OTHER, after the rest.
+export const OTHER = "Other modules";
+
+async function loadGroups(modulesDir, entries, modules) {
+  let declared = [];
+  if (entries.some((e) => e.name === "groups.json")) {
+    declared = await readJson(path.join(modulesDir, "groups.json"), "groups.json");
+    if (!Array.isArray(declared)) fail("groups.json: expected an array");
+    const ids = new Set();
+    for (const [i, g] of declared.entries()) {
+      const where = `groups.json: [${i}]`;
+      if (!g || typeof g !== "object" || Array.isArray(g)) fail(`${where}: expected an object`);
+      for (const k of Object.keys(g)) if (!GROUP_FIELDS.includes(k)) fail(`${where}: unknown field "${k}"`);
+      if (typeof g.id !== "string" || !ID_RE.test(g.id) || ids.has(g.id)) fail(`${where}: "id" must be a unique id`);
+      if (typeof g.title !== "string" || g.title === "" || g.title === OTHER) fail(`${where}: bad "title"`);
+      ids.add(g.id);
+    }
+  }
+  const optional = [...modules.values()].filter((m) => !m.required);
+  for (const m of optional) {
+    if (m.group !== null && !declared.some((g) => g.id === m.group)) fail(`${m.id}: unknown group "${m.group}"`);
+  }
+  const groups = declared.map((g) => ({ title: g.title, ids: optional.filter((m) => m.group === g.id).map((m) => m.id) }));
+  groups.push({ title: OTHER, ids: optional.filter((m) => m.group === null).map((m) => m.id) });
+  return groups.filter((g) => g.ids.length > 0);
 }
 
 function substitute(content, values) {

@@ -3,7 +3,7 @@
 
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, cpSync, existsSync, mkdirSync, readlinkSync, rmSync, symlinkSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readlinkSync, renameSync, rmSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import { loadRegistry } from "../src/registry.mjs";
 import { initialChoices, planSummary, resolveSelection, tuiModel } from "../src/selection.mjs";
@@ -234,6 +234,59 @@ test("kit upgrade replaces, drops and removes what changed in the modules", () =
   kit("doctor");
 });
 
+// A kit release that moves a core file into a new optional module (as the
+// coding principles moved out of core): projects that had it keep it.
+test("kit content moved into a new module stays installed; remove, an edit or an exact selection behave as stated", async () => {
+  const MOVED = "docs/ai-memory/README.md";
+  const setup = (name) => {
+    const dir = fixture(name);
+    const modules = copyModules(fixture(`${name}-modules`));
+    const kit = (...args) => cli([...args, "--dir", dir], { modules });
+    assert.equal(kit("install", "--modules", "claude-code").status, 0);
+    mkdirSync(path.join(modules, "rules-extra/managed/docs/ai-memory"), { recursive: true });
+    renameSync(path.join(modules, "core/managed", MOVED), path.join(modules, "rules-extra/managed", MOVED));
+    writeTxt(modules, "rules-extra/module.json", JSON.stringify({
+      id: "rules-extra", title: "Extra rules", description: "Moved out of core.",
+      enforcement: ["text-only"], enforcementNote: "Text only.", requires: ["core"],
+    }));
+    return { dir, modules, kit, original: readTxt(dir, MOVED) };
+  };
+  const owner = (dir) => readJson(dir, ".harness/manifest.json").files.find((f) => f.path === MOVED)?.module;
+  const SKILL = ".agents/skills/ai-memory/SKILL.md";
+
+  const up = setup("moved-update");
+  const manifest = readJson(up.dir, ".harness/manifest.json");
+  assert.deepEqual(initialChoices(await loadRegistry(up.modules), manifest), ["claude-code", "rules-extra"]);
+  const updated = up.kit("update");
+  assert.equal(updated.status, 0, updated.out);
+  assert.ok(updated.stdout.includes("kit content moved into module rules-extra, kept installed"), updated.stdout);
+  assert.equal(readTxt(up.dir, MOVED), up.original);
+  assert.deepEqual(ids(up.dir), ["core", "claude-code", "rules-extra"]);
+  assert.equal(owner(up.dir), "rules-extra");
+  assert.ok(up.kit("doctor").stdout.includes("no drift"));
+  assert.ok(!up.kit("update").stdout.includes("moved into"), "recorded once, not moved again");
+  assert.equal(up.kit("remove", "rules-extra").status, 0);
+  assert.equal(exists(up.dir, MOVED), false);
+  assert.ok(exists(up.dir, SKILL), "the rest of core stays");
+  assert.deepEqual(ids(up.dir), ["core", "claude-code"]);
+
+  const direct = setup("moved-remove"); // remove straight after the kit upgrade, no update first
+  const removed = direct.kit("remove", "rules-extra");
+  assert.equal(removed.status, 0, removed.out);
+  assert.equal(exists(direct.dir, MOVED), false);
+  assert.deepEqual(ids(direct.dir), ["core", "claude-code"]);
+
+  const edited = setup("moved-edited");
+  writeTxt(edited.dir, MOVED, "mine\n");
+  refuses(edited.dir, ["update"], `managed drift: ${MOVED}`, 1, { modules: edited.modules });
+
+  const exact = setup("moved-exact");
+  const res = exact.kit("install", "--modules", "claude-code");
+  assert.equal(res.status, 0, res.out);
+  assert.ok(res.stdout.includes("which this selection leaves out and removes — add rules-extra to keep it"), res.stdout);
+  assert.equal(exists(exact.dir, MOVED), false);
+});
+
 test("an inconsistent module set is refused before anything is written", () => {
   const cases = [
     ["duplicate merge identity", (dir) => editJson(dir, "claude-code/module.json", (m) => {
@@ -248,6 +301,10 @@ test("an inconsistent module set is refused before anything is written", () => {
       (dir) => editJson(dir, "drift-lint/module.json", (m) => (m.jsonMerge[0].onConflict = "overwrite"))],
     ['"onConflict" is only valid for "set"',
       (dir) => editJson(dir, "runtime-hooks/module.json", (m) => (m.jsonMerge[0].onConflict = "keep"))],
+    ['unknown group "ghost"', (dir) => editJson(dir, "claude-code/module.json", (m) => (m.group = "ghost"))],
+    ['"group" must be a group id, and only on an optional module',
+      (dir) => editJson(dir, "core/module.json", (m) => (m.group = "checks"))],
+    ['"id" must be a unique id', (dir) => editJson(dir, "groups.json", (g) => g.push({ id: "checks", title: "Again" }))],
   ];
   for (const [i, [message, breakKit]] of cases.entries()) {
     const dir = fixture(`registry-${i}`);
@@ -317,13 +374,15 @@ test("an I/O failure mid-run leaves no manifest on install and keeps it on unins
     assert.equal(exists(dir, early), false, "uninstall removes what the interrupted run wrote");
   });
 
-test("list shows installed marker, enforcement and description", () => {
+test("list shows installed marker, enforcement and description, by group", () => {
   const dir = fixture("list");
   const before = snapshot(dir);
   assert.ok(ok(dir, "list").stdout.includes("[ ] core "));
   assertUnchanged(dir, before);
   install(dir);
   const { stdout } = ok(dir, "list");
+  const headings = stdout.split("\n").slice(1).filter((l) => l && !l.startsWith(" "));
+  assert.deepEqual(headings, ["Always installed:", "Checks:", "Agent adapters:", "Other modules:"]);
   assert.match(stdout, /\[x\] core +\(text-only; required\) +Memory hub, host pointers and the ai-memory skill\./);
   assert.match(stdout, /\[x\] runtime-hooks +\(hook\)/);
   assert.match(stdout, /\[ \] drift-lint +\(lint, ci\) +Adds a lint script/);
@@ -334,10 +393,14 @@ test("picker model: choices, initial values and plan summary", async () => {
   const registry = await loadRegistry(FIXTURES);
   const model = tuiModel(registry);
   assert.deepEqual(model.required, [{ value: "core", label: "Core memory [core]", hint: "text-only" }]);
-  assert.deepEqual(model.options.map((o) => o.value), ["claude-code", "drift-lint", "runtime-hooks"]);
-  assert.equal(model.options[1].hint, "lint, ci");
+  // groups.json order, empty groups skipped, ungrouped modules last.
+  assert.deepEqual(Object.keys(model.groups), ["Checks", "Agent adapters", "Other modules"]);
+  assert.deepEqual(Object.values(model.groups).map((g) => g.map((o) => o.value)), [
+    ["drift-lint"], ["claude-code"], ["runtime-hooks"],
+  ]);
+  assert.equal(model.groups.Checks[0].hint, "lint, ci");
   assert.deepEqual(initialChoices(registry, null), ["claude-code", "runtime-hooks"]);
-  const manifest = { modules: [{ id: "core" }, { id: "drift-lint" }, { id: "gone" }] };
+  const manifest = { modules: [{ id: "core" }, { id: "drift-lint" }, { id: "gone" }], files: [] };
   assert.deepEqual(initialChoices(registry, manifest), ["drift-lint"]);
 
   const selected = resolveSelection(registry, ["drift-lint"]);

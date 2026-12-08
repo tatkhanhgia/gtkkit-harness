@@ -7,5 +7,6 @@
   "required": false,
   "requires": ["core"],
   "skillLinkDirs": [".codex/skills"],
-  "jsonMerge": []
+  "jsonMerge": [],
+  "group": "agents"
 }

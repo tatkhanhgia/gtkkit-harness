@@ -13,5 +13,6 @@
       "value": "sh .harness/hooks/guard.sh",
       "createFile": false
     }
-  ]
+  ],
+  "group": "checks"
 }

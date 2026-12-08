@@ -69,19 +69,58 @@ export function resolveParams(
   return { values: out, guessed };
 }
 
+// A kit file the project has, now shipped by a module it does not have: the
+// kit moved that content out of an installed module. Returns those modules.
+function movedInto(registry, manifest, installed) {
+  const moved = [];
+  for (const f of manifest.files) {
+    if (f.tier !== "managed" || f.preexisting) continue;
+    const owner = [...registry.modules.values()].find((m) => m.managed.has(f.path));
+    if (owner && owner.id !== f.module && !installed.includes(owner.id) && !moved.includes(owner.id)) {
+      moved.push(owner.id);
+    }
+  }
+  return moved;
+}
+
+// What an installed project keeps when the kit changes: its modules this kit
+// still ships, plus each module that now ships kit content the project already
+// has, so an upgrade never drops rules it had. `dropping` lists the modules a
+// remove takes out.
+export function keptModules(registry, manifest, dropping = []) {
+  const installed = installedIds(manifest);
+  const gone = installed.filter((id) => !registry.modules.has(id) && !dropping.includes(id));
+  const moved = movedInto(registry, manifest, installed).filter((id) => !dropping.includes(id));
+  const notes = [];
+  if (gone.length) notes.push(`no longer in the kit, removing: ${gone.join(", ")}`);
+  for (const id of moved) notes.push(`kit content moved into module ${id}, kept installed — to drop it: harness-kit remove ${id}`);
+  const ids = installed.filter((id) => registry.modules.has(id) && !dropping.includes(id));
+  return { ids: [...ids, ...moved], moved, notes };
+}
+
+// For install, whose selection is the exact set: what leaving out a module that
+// kit content moved into does.
+export function leftOutNotes(registry, manifest, ids) {
+  const moved = manifest ? keptModules(registry, manifest).moved : [];
+  return moved
+    .filter((id) => !ids.includes(id))
+    .map((id) => `kit content moved into module ${id}, which this selection leaves out and removes — add ${id} to keep it`);
+}
+
 // The label carries the id: refusals and --modules name modules by id.
+// `groups` maps each group title to its options, in display order.
 export function tuiModel(registry) {
   const entry = (m) => ({ value: m.id, label: `${m.title} [${m.id}]`, hint: m.enforcement.join(", ") });
   const all = [...registry.modules.values()];
   return {
     required: all.filter((m) => m.required).map(entry),
-    options: all.filter((m) => !m.required).map(entry),
+    groups: Object.fromEntries(registry.groups.map((g) => [g.title, g.ids.map((id) => entry(registry.modules.get(id)))])),
   };
 }
 
-// Installed optional modules, or the "recommended" preset on a fresh repo.
+// Optional modules the project keeps, or the "recommended" preset on a fresh repo.
 export function initialChoices(registry, manifest) {
-  const ids = manifest ? installedIds(manifest) : (registry.presets.recommended ?? []);
+  const ids = manifest ? keptModules(registry, manifest).ids : (registry.presets.recommended ?? []);
   return ids.filter((id) => registry.modules.get(id)?.required === false);
 }
 

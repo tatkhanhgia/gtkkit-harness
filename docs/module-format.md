@@ -8,6 +8,7 @@ payloads (`modules/`). Module authors and engine code both follow it.
 ```
 modules/
   presets.json                 # named selections, see "Presets"
+  groups.json                  # picker and `list` groups, see "Groups"
   <id>/
     module.json                # metadata and declarative operations
     managed/<target path>      # files the kit owns (restored on update)
@@ -51,6 +52,7 @@ load a module set that violates this.
 | `jsonMerge` | array of merge ops | See "JSON merge". |
 | `params` | array of param specs | Optional. See "Parameters". |
 | `index` | `"gitnexus"` | Optional. The engine builds this code index after install. See "Code index". |
+| `group` | group id | Optional module only. The group it is listed under in the picker and `list`. See "Groups". |
 
 Unknown fields are refused, so typos fail loudly.
 
@@ -397,12 +399,39 @@ Optional additive fields do not bump `schemaVersion`. A schema-1 manifest
 (harness-kit 0.1.x) is refused with a message telling the user to run
 `uninstall` with 0.1.x first.
 
+## Groups
+
+`modules/groups.json` lists the groups in display order:
+
+```json
+[{ "id": "agents", "title": "AI agent adapters" }, { "id": "methodology", "title": "Coding methodology" }]
+```
+
+An optional module names its group with `"group"`; an unknown id is refused.
+A module without one is listed under "Other modules", after every group. A
+group with no module is not shown. In the picker, space on a group title
+selects or clears the whole group. Adding a module to a group is a one-field
+change to its `module.json`; ids, presets and manifests do not change.
+
+## Moved content
+
+A kit release may move a managed file out of a module into another one, for
+example a file core shipped into a new optional module, keeping its target
+path. A project whose manifest records that file under a module it has, and
+which does not have the new owner, keeps the new owner: `update`, `add`,
+`remove` and `doctor` treat it as installed, the picker preselects it, and
+`update` records it in the manifest with a note. Unchanged bytes are not
+rewritten; a file edited locally stops the command as managed drift. Only
+`remove <new module>` or a selection that leaves it out removes the file. For
+`install --modules`, `--preset` and `--config`, the selection stays the exact
+set, so the run says when it leaves out a module that content moved into.
+
 ## Presets
 
 `modules/presets.json` maps a name to optional module ids:
 
 ```json
-{ "minimal": [], "recommended": ["claude-code", "codex", "opencode", "runtime-hooks", "drift-lint"] }
+{ "minimal": [], "recommended": ["claude-code", "codex", "opencode", "runtime-hooks", "drift-lint", "rules-coding-principles"] }
 ```
 
 Required modules are always added. `--config <file>` reads

@@ -38,5 +38,6 @@
       },
       "ifModules": ["codex"]
     }
-  ]
+  ],
+  "group": "git"
 }

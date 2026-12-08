@@ -23,5 +23,6 @@
       "pointer": "/stores/archunit-java/path",
       "value": "src/test/archunit/violation-store"
     }
-  ]
+  ],
+  "group": "checks"
 }
