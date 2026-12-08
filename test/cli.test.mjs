@@ -168,8 +168,10 @@ test("uninstall removes only kit parts, without needing the module payload", () 
 
 test("collision: occupied managed path, occupied skill link path or foreign markers refuse install", () => {
   const cases = [
-    [README, "my own readme\n", "already exists with different content"],
-    [".claude/skills/ai-memory/SKILL.md", "my own skill\n", "already at this skill link path"],
+    // core is required, so the message offers no module to leave out.
+    [README, "my own readme\n", `${README}: already exists with different content, module core installs its own — move yours aside\n`],
+    [".claude/skills/ai-memory/SKILL.md", "my own skill\n",
+      ".claude/skills/ai-memory: a directory is already at this skill link path, module claude-code links a skill here — move it aside, or leave out claude-code"],
     ["AGENTS.md", `${BEGIN}\nold block\n${END}\n`, "have no manifest record"],
   ];
   for (const [i, [rel, content, message]] of cases.entries()) {

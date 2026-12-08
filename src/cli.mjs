@@ -22,6 +22,7 @@ import { installedIds, readManifest } from "./manifest.mjs";
 import { planReconcile } from "./planner.mjs";
 import { MANIFEST_REL, desiredState, loadRegistry } from "./registry.mjs";
 import { resolveParams, resolveSelection } from "./selection.mjs";
+import { GUESSES, suggestParams } from "./suggest.mjs";
 import { chooseInteractively } from "./tui.mjs";
 
 const VERSION = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
@@ -63,9 +64,16 @@ const loadModules = () =>
   loadRegistry(process.env.HARNESS_KIT_MODULES_DIR || fileURLToPath(new URL("../modules/", import.meta.url)));
 
 // `sources` carries the --param and --config values; `answers` the picker's.
-const planFor = (root, manifest, registry, sources = {}) => (ids, answers) => {
-  const params = resolveParams(registry, ids, { ...sources, manifest, answers });
-  return planReconcile(root, manifest, desiredState(registry, ids, params), VERSION);
+const planFor = (root, manifest, registry, sources = {}) => async (ids, answers) => {
+  const suggested = registry ? await suggestParams(root, registry, ids) : {};
+  const { values, guessed } = resolveParams(registry, ids, { ...sources, manifest, answers, suggested });
+  const plan = await planReconcile(root, manifest, desiredState(registry, ids, values), VERSION);
+  for (const key of guessed) {
+    const [id, name] = key.split(".");
+    const { from } = GUESSES[registry.modules.get(id).params.find((p) => p.name === name).suggest];
+    plan.notices.unshift(`${key} = "${values[id][name]}", found in ${from} (to change it: --param ${key}=<value>)`);
+  }
+  return plan;
 };
 
 async function openTarget(opts, { mustBeInstalled = false } = {}) {
@@ -96,6 +104,7 @@ async function finish(root, name, plan, opts, notes = []) {
   if (plan.actions.length === 0) out.push("  (no actions — already in the desired state)");
   else out.push(...plan.actions.map(describe));
   if (plan.keptSeeded?.length) out.push(`  kept (user-owned, never removed): ${plan.keptSeeded.join(", ")}`);
+  for (const n of plan.notices ?? []) out.push(`  note: ${n}`);
   if (opts.dryRun) {
     out.push(`dry-run: ${plan.actions.length} action(s) planned, nothing written.`);
     console.log(out.join("\n"));
@@ -159,6 +168,7 @@ async function cmdInstall(opts) {
       registry,
       manifest,
       planFor: planFor(root, manifest, registry, { flags: opts.params }),
+      suggest: (ids) => suggestParams(root, registry, ids),
       flags: opts.params,
       yes: opts.yes,
       dryRun: opts.dryRun,

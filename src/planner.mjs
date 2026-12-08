@@ -8,7 +8,7 @@ import { readdir } from "node:fs/promises";
 import { parseBlocks, renderBlock, replaceBlock, stripBlock } from "./blocks.mjs";
 import { KitError } from "./errors.mjs";
 import { ancestors, decodeUtf8, entryAt, kindOf, linkEntry, readBytes, resolveInside, sha256 } from "./fsafe.mjs";
-import { canonical, mergeDocument, parseStrict, serialize } from "./jsonmerge.mjs";
+import { canonical, mergeDocument, orLeaveOut, parseStrict, serialize } from "./jsonmerge.mjs";
 import { SCHEMA_VERSION } from "./manifest.mjs";
 import { MANIFEST_REL } from "./registry.mjs";
 
@@ -39,7 +39,10 @@ async function planFiles(root, manifest, desired, plan) {
       }
       if (managed) {
         if (current !== null && current !== managed.sha && prev?.tier !== "managed") {
-          throw new KitError(`${rel}: already exists with different content — move it aside first`);
+          throw new KitError(
+            `${rel}: already exists with different content, module ${managed.module} installs its own — ` +
+              `move yours aside${orLeaveOut(managed.leaveOut)}`,
+          );
         }
         if (current !== managed.sha) {
           plan.write(rel, managed.content, prev ? "managed refresh" : "managed");
@@ -111,6 +114,10 @@ async function planHost(root, host, records, wants, plan) {
   }
 }
 
+// What occupies a path, in words: "a directory", "a link to ../x".
+const occupant = (entry) =>
+  entry.kind === "symlink" ? `a link to ${entry.target}` : `a ${{ dir: "directory", other: "special file" }[entry.kind] ?? entry.kind}`;
+
 async function planLinks(root, manifest, desired, plan) {
   const old = new Map((manifest?.links ?? []).map((l) => [l.path, l]));
   for (const rel of union(old.keys(), desired.links.keys())) {
@@ -128,7 +135,10 @@ async function planLinks(root, manifest, desired, plan) {
         if (entry.kind === "missing") plan.link(rel, want.target, false);
         else if (unsupported) plan.link(rel, want.target, true);
         else if (!points(want.target)) {
-          throw new KitError(`${rel}: a ${entry.kind} is already at this skill link path — move it aside first`);
+          throw new KitError(
+            `${rel}: ${occupant(entry)} is already at this skill link path, module ${want.module} links a skill here — ` +
+              `move it aside${orLeaveOut(want.leaveOut)}`,
+          );
         }
         plan.next.links.push({ path: rel, target: want.target, module: want.module });
       } else if (entry.kind !== "missing") {
@@ -152,6 +162,7 @@ async function planMergeFile(root, file, manifest, desired, plan) {
   const result = mergeDocument(file, parsed.doc, records, ops, missing ? [] : (meta?.createdPointers ?? []));
   plan.refusals.push(...result.refusals);
   if (result.refusals.length > 0) return;
+  plan.notices.push(...result.notices);
 
   const changed = JSON.stringify(parsed.doc) !== before;
   const created = missing ? changed || Boolean(meta?.fileCreated) : Boolean(meta?.fileCreated);
@@ -192,6 +203,7 @@ async function planDirs(root, createdDirs, plan) {
 export async function planReconcile(root, manifest, desired, kitVersion) {
   const plan = {
     refusals: [],
+    notices: [],
     removals: [],
     writes: [],
     links: [],
@@ -261,6 +273,7 @@ export async function planReconcile(root, manifest, desired, kitVersion) {
   const last = rmdirs.filter((a) => MANIFEST_REL.startsWith(`${a.path}/`));
   return {
     refusals: plan.refusals,
+    notices: plan.notices,
     keptSeeded: plan.keptSeeded,
     actions: [
       ...plan.removals,

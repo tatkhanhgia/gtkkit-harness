@@ -99,6 +99,7 @@ test("an inconsistent param declaration is a registry error", () => {
     '"default" must': (meta) => (meta.params[2].default = "medium"),
     "duplicate param name": (meta) => meta.params.push(meta.params[0]),
     "unknown {{param:ownr}}": (meta, files) => (files.seeded = "owner={{param:ownr}}\n"),
+    '"suggest" must be one of': (meta) => (meta.params[0].suggest = "maven-group"),
   };
   const dir = box.fixture("registry");
   Object.entries(cases).forEach(([message, edit], i) => {
@@ -106,4 +107,35 @@ test("an inconsistent param declaration is a registry error", () => {
     const res = refuses(dir, ["list"], message, 1, { modules });
     assert.ok(res.out.includes("registry: greet"), res.out);
   });
+});
+
+test('a "suggest" guess replaces only the default, and install says where it came from', () => {
+  const modules = kit("kit-guess", (meta) => (meta.params[0].suggest = "java-root-package"));
+  const note = (value) => `greet.rootPackage = "${value}", found in src/main/java (to change it: --param greet.rootPackage=<value>)`;
+  // [classes under src/main/java, extra args, recorded rootPackage, guessed]
+  const cases = [
+    [["org/acme/shop/api/A.java", "org/acme/shop/domain/B.java"], [], "org.acme.shop", true],
+    // A class in the default package is in no package; a class inside a package ends the walk.
+    [["Tool.java", "org/acme/A.java", "org/acme/web/B.java"], [], "org.acme", true],
+    [["org/acme/shop/api/A.java"], ["--param", "greet.rootPackage=com.mine"], "com.mine", false],
+    [["org/acme_x/A.java"], [], "com.example", false], // the guess does not match the pattern
+    [[], [], "com.example", false],
+  ];
+  const dirs = cases.map((_, i) => box.fixture(`guess-${i}`));
+  for (const [i, [classes, args, value, guessed]] of cases.entries()) {
+    const dir = dirs[i];
+    for (const rel of classes) writeTxt(dir, `src/main/java/${rel}`, "class X {}\n");
+    const out = run(modules, dir, "install", "--modules", "greet", "--param", "greet.owner=ann", ...args).stdout;
+    assert.equal(recorded(dir).rootPackage, value, out);
+    assert.equal(out.includes("found in src/main/java"), guessed, out);
+    if (guessed) assert.ok(out.includes(note(value)), out);
+  }
+
+  // Once installed, the recorded value wins over a new guess.
+  const [dir] = dirs;
+  rmSync(path.join(dir, "src"), { recursive: true });
+  writeTxt(dir, "src/main/java/net/other/A.java", "class X {}\n");
+  const out = run(modules, dir, "update").stdout;
+  assert.equal(recorded(dir).rootPackage, "org.acme.shop");
+  assert.ok(!out.includes("found in"), out);
 });

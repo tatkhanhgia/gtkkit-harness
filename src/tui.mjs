@@ -4,6 +4,7 @@ import * as prompts from "@clack/prompts";
 import { installedIds } from "./manifest.mjs";
 import { paramMatches } from "./registry.mjs";
 import { initialChoices, planSummary, resolveSelection, tuiModel } from "./selection.mjs";
+import { GUESSES } from "./suggest.mjs";
 
 function cancelled() {
   prompts.cancel("Cancelled — nothing written.");
@@ -11,16 +12,19 @@ function cancelled() {
 }
 
 // One text prompt per param of each newly selected module that --param did not
-// give. Returns {module: {name: value}}, or null when cancelled.
-async function askParams(registry, ids, flags) {
+// give, prefilled with the last answer, a guess from the repository or the
+// default. Returns {module: {name: value}}, or null when cancelled.
+async function askParams(registry, ids, flags, suggested, previous) {
   const answers = {};
   for (const id of ids) {
     const mod = registry.modules.get(id);
     for (const spec of mod.params) {
       if (Object.hasOwn(flags[id] ?? {}, spec.name)) continue;
+      const guess = suggested[id]?.[spec.name];
+      const useGuess = guess !== undefined && paramMatches(spec, guess);
       const value = await prompts.text({
-        message: `${mod.title}: ${spec.prompt}`,
-        initialValue: spec.default,
+        message: `${mod.title}: ${spec.prompt}${useGuess ? ` (found in ${GUESSES[spec.suggest].from})` : ""}`,
+        initialValue: previous[id]?.[spec.name] ?? (useGuess ? guess : spec.default),
         validate: (v) => (paramMatches(spec, v ?? "") ? undefined : `must match ${spec.pattern}`),
       });
       if (prompts.isCancel(value)) return null;
@@ -31,37 +35,53 @@ async function askParams(registry, ids, flags) {
 }
 
 // Returns the plan to apply (it may carry refusals), or null when cancelled.
-export async function chooseInteractively({ registry, manifest, planFor, flags, yes, dryRun }) {
+// A refused selection can be changed and tried again.
+export async function chooseInteractively({ registry, manifest, planFor, suggest, flags, yes, dryRun }) {
   const model = tuiModel(registry);
   prompts.intro(`harness-kit install${dryRun ? " (dry-run)" : ""}`);
   const required = model.required.map((m) => `${m.label} (${m.hint})`).join("\n");
   prompts.note(required || "(none)", "Always installed");
 
-  let picked = [];
-  if (model.options.length > 0) {
-    picked = await prompts.multiselect({
-      message: "Optional modules (space toggles, enter confirms)",
-      options: model.options,
-      initialValues: initialChoices(registry, manifest),
-      required: false,
-    });
-    if (prompts.isCancel(picked)) return cancelled();
-  }
+  let initialValues = initialChoices(registry, manifest);
+  let answers = {};
+  for (;;) {
+    let picked = [];
+    if (model.options.length > 0) {
+      picked = await prompts.multiselect({
+        message: "Optional modules (space toggles, enter confirms)",
+        options: model.options,
+        initialValues,
+        required: false,
+      });
+      if (prompts.isCancel(picked)) return cancelled();
+    }
 
-  const ids = resolveSelection(registry, picked);
-  const added = ids.filter((id) => !installedIds(manifest).includes(id));
-  const answers = await askParams(registry, added, flags);
-  if (!answers) return cancelled();
-  const plan = await planFor(ids, answers);
-  if (plan.refusals.length > 0) {
-    prompts.outro("This selection cannot be applied.");
+    const ids = resolveSelection(registry, picked);
+    const added = ids.filter((id) => !installedIds(manifest).includes(id));
+    const asked = await askParams(registry, added, flags, await suggest(added), answers);
+    if (!asked) return cancelled();
+    answers = { ...answers, ...asked };
+    const plan = await planFor(ids, asked);
+    if (plan.refusals.length > 0) {
+      prompts.note(plan.refusals.map((r) => `- ${r}`).join("\n"), "This selection cannot be applied");
+      if (!yes && model.options.length > 0) {
+        const again = await prompts.confirm({ message: "Go back and change the selection?" });
+        if (prompts.isCancel(again)) return cancelled();
+        if (again) {
+          initialValues = picked;
+          continue;
+        }
+      }
+      prompts.outro("Nothing written.");
+      return plan;
+    }
+    const lines = planSummary(registry, installedIds(manifest), ids, picked, plan.actions);
+    prompts.note([...lines, ...plan.notices.map((n) => `note: ${n}`)].join("\n"), "Plan");
+    if (plan.actions.length > 0 && !yes && !dryRun) {
+      const ok = await prompts.confirm({ message: "Apply these changes?" });
+      if (prompts.isCancel(ok) || !ok) return cancelled();
+    }
+    prompts.outro(dryRun ? "Dry run." : "Applying.");
     return plan;
   }
-  prompts.note(planSummary(registry, installedIds(manifest), ids, picked, plan.actions).join("\n"), "Plan");
-  if (plan.actions.length > 0 && !yes && !dryRun) {
-    const ok = await prompts.confirm({ message: "Apply these changes?" });
-    if (prompts.isCancel(ok) || !ok) return cancelled();
-  }
-  prompts.outro(dryRun ? "Dry run." : "Applying.");
-  return plan;
 }

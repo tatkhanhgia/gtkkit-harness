@@ -12,7 +12,8 @@
       "name": "rootPackage",
       "prompt": "Root Java package",
       "pattern": "^[a-z_][a-z0-9_]*(\\.[a-z_][a-z0-9_]*)*$",
-      "default": "com.example"
+      "default": "com.example",
+      "suggest": "java-root-package"
     }
   ],
   "jsonMerge": [

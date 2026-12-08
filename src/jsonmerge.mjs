@@ -113,8 +113,20 @@ export function recordState(doc, record) {
   return record.preexisting ? "changed" : "drift";
 }
 
+// "package.json › devDependencies › @commitlint/cli": the keys as people read
+// them, without RFC 6901 escapes.
 export const describeEntry = (file, entry) =>
-  `${file} ${entry.pointer}${entry.op === "append" && entry.key ? ` [element key ${entry.key}]` : ""}`;
+  `${[file, ...pointerSegments(entry.pointer)].join(" › ")}` +
+  `${entry.op === "append" && entry.key ? ` [element key ${entry.key}]` : ""}`;
+
+// The tail of a refusal's next step: deselecting the modules that cause it.
+export const orLeaveOut = (ids) => (ids?.length ? `, or leave out ${ids.join(", ")}` : "");
+
+// A JSON value for a message, cut short when long.
+const show = (value) => {
+  const text = JSON.stringify(value);
+  return text.length > 60 ? `${text.slice(0, 57)}...` : text;
+};
 
 const identity = (x) => (x.op === "set" ? `set ${x.pointer}` : `append ${x.pointer} ${x.keySha256}`);
 
@@ -151,7 +163,7 @@ function removeElement(doc, pointer, valueSha256) {
   if (i !== -1) arr.splice(i, 1);
 }
 
-function applyOp(doc, op, record, created, file) {
+function applyOp(doc, op, record, created, file, notices) {
   checkContainers(doc, op, file);
   const base = {
     file,
@@ -174,7 +186,16 @@ function applyOp(doc, op, record, created, file) {
       return { ...base, preexisting: false };
     }
     if (record) return { ...record, module: op.module, released: true };
-    throw new KitError(`${describeEntry(file, op)}: set conflict — the key already holds a different value`);
+    const where = describeEntry(file, op);
+    if (op.onConflict === "keep") {
+      // The user's value stays and stays theirs: never changed, never removed.
+      notices.push(`kept ${where} = ${show(at.value)} (module ${op.module} suggests ${show(op.value)})`);
+      return { ...base, preexisting: true, released: true };
+    }
+    throw new KitError(
+      `${where} is ${show(at.value)}, module ${op.module} needs ${show(op.value)} — ` +
+        `the kit never changes a value you set: change it yourself${orLeaveOut(op.leaveOut)}`,
+    );
   }
 
   const arr = at.value ?? [];
@@ -191,7 +212,11 @@ function applyOp(doc, op, record, created, file) {
   if (sameKey.length > 0 && !upgradable) {
     // The element was the user's before the kit saw it, so it stays theirs.
     if (record?.preexisting) return { ...record, module: op.module, released: true };
-    throw new KitError(`merge-drift: ${describeEntry(file, op)} — element edited locally; restore it first`);
+    if (record) throw new KitError(`merge-drift: ${describeEntry(file, op)} — element edited locally; restore it first`);
+    throw new KitError(
+      `${describeEntry(file, op)} already has an entry with the same key, module ${op.module} adds ` +
+        `${show(op.value)} — the kit never changes an entry you wrote: change or remove yours${orLeaveOut(op.leaveOut)}`,
+    );
   }
   if (upgradable) removeElement(doc, op.pointer, record.valueSha256);
   const [parent, key] = ensureParents(doc, op.pointer, created);
@@ -204,9 +229,11 @@ function applyOp(doc, op, record, created, file) {
 }
 
 // Reconcile one document (mutated in place) from `records` to `ops`: stale
-// records are removed first, then current ops are applied. Collects refusals.
+// records are removed first, then current ops are applied. Collects refusals,
+// and notices for values the user keeps.
 export function mergeDocument(file, doc, records, ops, createdPointers) {
   const refusals = [];
+  const notices = [];
   const next = [];
   const created = new Set(createdPointers);
   const wanted = new Set(ops.map(identity));
@@ -233,7 +260,7 @@ export function mergeDocument(file, doc, records, ops, createdPointers) {
       continue;
     }
     try {
-      next.push(applyOp(doc, op, record, created, file));
+      next.push(applyOp(doc, op, record, created, file, notices));
     } catch (err) {
       if (!(err instanceof KitError)) throw err;
       refusals.push(err.message);
@@ -252,5 +279,5 @@ export function mergeDocument(file, doc, records, ops, createdPointers) {
       delete parent[key];
     } else kept.push(pointer);
   }
-  return { records: next, createdPointers: kept.sort(), refusals };
+  return { records: next, createdPointers: kept.sort(), refusals, notices };
 }

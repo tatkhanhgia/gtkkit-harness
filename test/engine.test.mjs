@@ -121,9 +121,9 @@ test("an edited kit element is merge-drift: doctor names it and nothing is writt
   editJson(dir, SETTINGS, (d) => (d.hooks.PreToolUse[0].matcher = "*"));
   const res = run(dir, "doctor");
   assert.equal(res.status, 1);
-  assert.ok(res.stdout.includes(`merge-drift: ${SETTINGS} /hooks/PreToolUse`), res.stdout);
+  assert.ok(res.stdout.includes(`merge-drift: ${SETTINGS} › hooks › PreToolUse`), res.stdout);
   for (const args of [["update"], ["uninstall"], ["remove", "claude-code"]]) {
-    refuses(dir, args, `merge-drift: ${SETTINGS} /hooks/PreToolUse`);
+    refuses(dir, args, `merge-drift: ${SETTINGS} › hooks › PreToolUse`);
   }
 });
 
@@ -135,8 +135,15 @@ test("unmergeable JSON targets refuse install with zero mutation", () => {
     ["opencode.json", "﻿{}", "byte-order mark"],
     ["opencode.json", "[]", "root is not a JSON object"],
     ["opencode.json", '{"skills": "mine"}', "pointer crosses a non-container"],
-    ["package.json", '{"scripts": {"harness:lint": "other"}}', "set conflict"],
-    [SETTINGS, JSON.stringify({ hooks: { PreToolUse: [{ ...HOOK, matcher: "*" }] } }), "merge-drift"],
+    ["package.json", '{"scripts": {"harness:lint": "other"}}',
+      'package.json › scripts › harness:lint is "other", module drift-lint needs "sh .harness/hooks/guard.sh" — ' +
+      "the kit never changes a value you set: change it yourself, or leave out drift-lint"],
+    [SETTINGS, JSON.stringify({ hooks: { PreToolUse: [{ ...HOOK, matcher: "*" }] } }),
+      `${SETTINGS} › hooks › PreToolUse [element key /hooks/0/command] already has an entry with the same key, ` +
+      "module runtime-hooks adds"],
+    // drift-lint requires runtime-hooks, so leaving out runtime-hooks alone is not enough.
+    [SETTINGS, JSON.stringify({ hooks: { PreToolUse: [{ ...HOOK, matcher: "*" }] } }),
+      "change or remove yours, or leave out drift-lint, runtime-hooks"],
   ];
   for (const [i, [file, content, message]] of cases.entries()) {
     const dir = fixture(`merge-refuse-${i}`);
@@ -157,8 +164,8 @@ test("values the user owns or changes are left alone; deleted ones are added bac
   editJson(dir, "package.json", (d) => (d.scripts["harness:lint"] = "mine"));
   editJson(dir, "opencode.json", (d) => (d.skills = []));
   const res = ok(dir, "doctor");
-  assert.ok(res.stdout.includes("WARN  merge-released: package.json /scripts/harness:lint"), res.stdout);
-  assert.ok(res.stdout.includes("WARN  merge-missing: opencode.json /skills"), res.stdout);
+  assert.ok(res.stdout.includes("WARN  merge-released: package.json › scripts › harness:lint"), res.stdout);
+  assert.ok(res.stdout.includes("WARN  merge-missing: opencode.json › skills"), res.stdout);
   ok(dir, "update");
   assert.deepEqual(readJson(dir, "opencode.json").skills, [".agents/skills"]);
   assert.equal(readJson(dir, "package.json").scripts["harness:lint"], "mine");
@@ -168,7 +175,7 @@ test("values the user owns or changes are left alone; deleted ones are added bac
   editJson(dir, SETTINGS, (d) => (d.hooks.PreToolUse[0].matcher = "*"));
   const edited = readTxt(dir, SETTINGS);
   const report = ok(dir, "doctor").stdout;
-  assert.ok(report.includes(`WARN  merge-released: ${SETTINGS} /hooks/PreToolUse`), report);
+  assert.ok(report.includes(`WARN  merge-released: ${SETTINGS} › hooks › PreToolUse`), report);
   const early = fixture("merge-ownership-early");
   cpSync(dir, early, { recursive: true, verbatimSymlinks: true });
   ok(early, "uninstall"); // before any command has recorded the release
@@ -194,8 +201,8 @@ test("values the user owns or changes are left alone; deleted ones are added bac
   rmSync(path.join(had, "package.json"));
   rmSync(path.join(had, "opencode.json"));
   const gone = ok(had, "doctor").stdout;
-  assert.match(gone, /merge-missing: package\.json \/scripts\/harness:lint — the file is absent.*skipped/);
-  assert.match(gone, /merge-missing: opencode\.json \/skills.* — run update to add it back/);
+  assert.match(gone, /merge-missing: package\.json › scripts › harness:lint — the file is absent.*skipped/);
+  assert.match(gone, /merge-missing: opencode\.json › skills.* — run update to add it back/);
   const bare = cli(["doctor", "--dir", had], { modules: path.join(had, "no-such-modules") });
   assert.equal(bare.status, 0, `doctor needs no module payload: ${bare.out}`);
 });
@@ -237,6 +244,10 @@ test("an inconsistent module set is refused before anything is written", () => {
     ['cyclic "requires"', (dir) => editJson(dir, "core/module.json", (m) => (m.requires = ["claude-code"]))],
     ['unknown field "hooks"', (dir) => editJson(dir, "core/module.json", (m) => (m.hooks = []))],
     ["no numeric", (dir) => editJson(dir, "runtime-hooks/module.json", (m) => (m.jsonMerge[1].pointer = "/skills/0"))],
+    ['"onConflict" must be "refuse" or "keep"',
+      (dir) => editJson(dir, "drift-lint/module.json", (m) => (m.jsonMerge[0].onConflict = "overwrite"))],
+    ['"onConflict" is only valid for "set"',
+      (dir) => editJson(dir, "runtime-hooks/module.json", (m) => (m.jsonMerge[0].onConflict = "keep"))],
   ];
   for (const [i, [message, breakKit]] of cases.entries()) {
     const dir = fixture(`registry-${i}`);
@@ -318,7 +329,7 @@ test("list shows installed marker, enforcement and description", () => {
 test("picker model: choices, initial values and plan summary", async () => {
   const registry = await loadRegistry(FIXTURES);
   const model = tuiModel(registry);
-  assert.deepEqual(model.required, [{ value: "core", label: "Core memory", hint: "text-only" }]);
+  assert.deepEqual(model.required, [{ value: "core", label: "Core memory [core]", hint: "text-only" }]);
   assert.deepEqual(model.options.map((o) => o.value), ["claude-code", "drift-lint", "runtime-hooks"]);
   assert.equal(model.options[1].hint, "lint, ci");
   assert.deepEqual(initialChoices(registry, null), ["claude-code", "runtime-hooks"]);
