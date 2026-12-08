@@ -3,6 +3,7 @@
 
 import { SEPARATORS } from "./blocks.mjs";
 import { KitError } from "./errors.mjs";
+import { INDEXERS } from "./indexer.mjs";
 import { isSafeRel, kindOf, readBytes } from "./fsafe.mjs";
 import { ID_RE, MANIFEST_REL, RESERVED, isOpPointer, linkTarget } from "./registry.mjs";
 
@@ -87,6 +88,15 @@ function validate(m) {
     need(bool(e.fileCreated), at, "fileCreated");
     need(Array.isArray(e.createdPointers) && e.createdPointers.every(isOpPointer), at, "createdPointers");
   });
+  // Optional additive field: code indexes of modules with "index". The kit
+  // builds and removes only those without `preexisting`.
+  if (m.indexes !== undefined) {
+    each("indexes", (e) => e.tool, (e, at) => {
+      need(Object.hasOwn(INDEXERS, e.tool), at, "tool");
+      need(text(e.module), at, "module");
+      yours(e, at);
+    });
+  }
   // Optional additive field: directories the kit created and may remove when empty.
   if (m.createdDirs !== undefined) {
     need(Array.isArray(m.createdDirs) && m.createdDirs.every(isSafeRel), "createdDirs", "path");

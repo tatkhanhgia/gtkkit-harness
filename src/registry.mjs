@@ -6,6 +6,7 @@ import path from "node:path";
 import { MARKER_PREFIX } from "./blocks.mjs";
 import { KitError } from "./errors.mjs";
 import { ancestors, decodeUtf8, isSafeRel, sha256 } from "./fsafe.mjs";
+import { INDEXERS } from "./indexer.mjs";
 import { getAt, hashValue, keyHash, pointerSegments } from "./jsonmerge.mjs";
 import { GUESSES } from "./suggest.mjs";
 
@@ -20,7 +21,7 @@ export const ID_RE = /^[a-z][a-z0-9-]{1,39}$/;
 const ENFORCEMENT = ["text-only", "hook", "lint", "ci", "test"];
 const MODULE_FIELDS = [
   "id", "title", "description", "enforcement", "enforcementNote",
-  "required", "requires", "skillLinkDirs", "jsonMerge", "params",
+  "required", "requires", "skillLinkDirs", "jsonMerge", "params", "index",
 ];
 const OP_FIELDS = ["file", "op", "pointer", "key", "value", "createFile", "ifModules", "onConflict"];
 const PARAM_FIELDS = ["name", "prompt", "pattern", "default", "suggest"];
@@ -167,6 +168,9 @@ async function loadModule(modulesDir, id) {
   if (!isStringArray(requires)) fail(`${where}: "requires" must be an array of ids`);
   if (!isStringArray(skillLinkDirs) || !skillLinkDirs.every(isSafeRel)) fail(`${where}: unsafe "skillLinkDirs"`);
   if (!Array.isArray(jsonMerge)) fail(`${where}: "jsonMerge" must be an array`);
+  if (meta.index !== undefined && !Object.hasOwn(INDEXERS, meta.index)) {
+    fail(`${where}: "index" must be one of ${Object.keys(INDEXERS).join(", ")}`);
+  }
 
   const managed = await readTree(path.join(dir, "managed"), `${id}/managed`);
   const blocks = new Map();
@@ -195,6 +199,7 @@ async function loadModule(modulesDir, id) {
     managed,
     seeded,
     params: loadParams(meta.params === undefined ? [] : meta.params, seeded, id),
+    index: meta.index ?? null,
     blocks,
     skills,
   };
@@ -224,7 +229,9 @@ function checkOwnership(modules) {
   const skills = new Map();
   const linkDirs = new Map();
   const identities = new Map();
+  const indexes = new Map();
   for (const m of modules.values()) {
+    if (m.index) claim(indexes, m.index, m.id, "index");
     for (const p of [...m.managed.keys(), ...m.seeded.keys()]) {
       if (RESERVED.includes(p)) fail(`${m.id}: ${p} is reserved`);
       claim(files, p, m.id, "target path");
@@ -247,6 +254,11 @@ function checkOwnership(modules) {
   for (const p of targets) {
     if (seen.has(p) || RESERVED.includes(p)) fail(`duplicate target path: ${p} (file, block host and merge file must differ)`);
     seen.add(p);
+  }
+  const indexDirs = [...indexes.keys()].map((tool) => INDEXERS[tool].dir);
+  for (const p of [...targets, ...linkDirs.keys()]) {
+    const dir = indexDirs.find((d) => p === d || p.startsWith(`${d}/`));
+    if (dir) fail(`${p} is inside ${dir}, which the index tool writes`);
   }
   for (const p of targets) {
     for (const parent of ancestors(p)) {
@@ -306,7 +318,9 @@ function leaveOutFor(registry, ids, id) {
 // which needs no registry). `params` ({module: {name: value}}) fills seeded files.
 // Managed files, links and merge ops carry `leaveOut` for refusal messages.
 export function desiredState(registry, ids, params = {}) {
-  const state = { ids, params, managed: new Map(), seeded: new Map(), blocks: new Map(), links: new Map(), ops: [] };
+  const state = {
+    ids, params, managed: new Map(), seeded: new Map(), blocks: new Map(), links: new Map(), ops: [], indexes: [],
+  };
   const selected = ids.map((id) => registry.modules.get(id));
   const skills = selected.flatMap((m) => m.skills).sort();
   for (const m of selected) {
@@ -329,6 +343,7 @@ export function desiredState(registry, ids, params = {}) {
     for (const op of m.jsonMerge) {
       if (op.ifModules.every((dep) => ids.includes(dep))) state.ops.push({ ...op, module: m.id, leaveOut });
     }
+    if (m.index) state.indexes.push({ tool: m.index, module: m.id });
   }
   return state;
 }

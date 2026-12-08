@@ -1,0 +1,23 @@
+#!/usr/bin/env node
+// Stands in for npx so tests never reach the network. Appends {cwd, args} to
+// $FAKE_NPX_LOG, then acts out the two GitNexus commands the kit runs: analyze
+// writes .gitnexus/gitnexus.json, remove deletes .gitnexus. With
+// FAKE_NPX_FAIL=1 analyze exits 1 and writes nothing.
+const fs = require("node:fs");
+const path = require("node:path");
+
+const args = process.argv.slice(2);
+if (process.env.FAKE_NPX_LOG) {
+  fs.appendFileSync(process.env.FAKE_NPX_LOG, `${JSON.stringify({ cwd: process.cwd(), args })}\n`);
+}
+const dir = path.join(process.cwd(), ".gitnexus");
+if (args.includes("analyze")) {
+  if (process.env.FAKE_NPX_FAIL === "1") {
+    console.error("fake npx: analyze failed");
+    process.exit(1);
+  }
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "gitnexus.json"), "{}\n");
+} else if (args.includes("remove")) {
+  fs.rmSync(dir, { recursive: true, force: true });
+}

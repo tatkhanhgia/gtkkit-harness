@@ -10,6 +10,11 @@
 // after a crash finds the journal and takes those paths back; any other file or
 // link already in place with the kit's exact content is the project's own and is
 // recorded `preexisting`: never rewritten, never removed.
+//
+// A code index (module "index") is not written by the kit but by a command the
+// CLI runs after the actions (`runs`). The manifest records that the kit owns
+// the index before the command runs, so an interrupted or failed run is built
+// again by `update`; an index that was there before is the project's.
 
 import { readdir } from "node:fs/promises";
 import { parseBlocks, renderBlock, replaceBlock, stripBlock } from "./blocks.mjs";
@@ -17,6 +22,7 @@ import { KitError } from "./errors.mjs";
 import {
   ancestors, decodeUtf8, entryAt, isSafeRel, kindOf, linkEntry, readBytes, resolveInside, sha256,
 } from "./fsafe.mjs";
+import { INDEXERS } from "./indexer.mjs";
 import { canonical, mergeDocument, orLeaveOut, parseStrict, serialize } from "./jsonmerge.mjs";
 import { SCHEMA_VERSION } from "./manifest.mjs";
 import { JOURNAL_REL, MANIFEST_REL, RESERVED } from "./registry.mjs";
@@ -254,6 +260,45 @@ async function planMergeFile(root, file, manifest, desired, plan) {
   }
 }
 
+// refresh: rebuild an index the kit owns even when it is present (update).
+async function planIndexes(root, manifest, desired, plan, refresh) {
+  const old = new Map((manifest?.indexes ?? []).map((r) => [r.tool, r]));
+  const want = new Map(desired.indexes.map((i) => [i.tool, i]));
+  for (const tool of union(old.keys(), want.keys())) {
+    await plan.attempt(async () => {
+      const def = INDEXERS[tool];
+      const prev = old.get(tool);
+      const wanted = want.get(tool);
+      const present = (await entryAt(root, def.dir)) !== "missing";
+      if (!wanted) {
+        if (prev?.preexisting && present) plan.keptYours.push(def.dir);
+        else if (!prev?.preexisting && present) plan.runs.push({ tool, step: "remove" });
+        return;
+      }
+      const record = { tool, module: wanted.module };
+      if (present && (prev?.preexisting || !prev)) {
+        if (!prev) {
+          plan.notices.push(
+            `${def.dir}: your ${def.name} index, kept — the kit neither rebuilds nor removes it; ` +
+              `refresh it with: npx -y ${def.pkg} analyze . --index-only`,
+          );
+        }
+        plan.next.indexes.push({ ...record, preexisting: true });
+        return;
+      }
+      plan.next.indexes.push(record);
+      const built = (await entryAt(root, def.built)) === "file";
+      if (!built || refresh) {
+        plan.runs.push({ tool, step: built ? "refresh" : "build" });
+        plan.notices.push(
+          `${def.name} is third-party software (${def.pkg}, license ${def.license}): npx downloads and runs it ` +
+            "to index this project; a large project takes minutes",
+        );
+      }
+    });
+  }
+}
+
 // Directories the kit created are removed (non-recursively) once its own
 // removals leave them empty.
 async function planDirs(root, createdDirs, plan) {
@@ -279,7 +324,7 @@ async function planDirs(root, createdDirs, plan) {
   return rmdirs;
 }
 
-export async function planReconcile(root, manifest, desired, kitVersion) {
+export async function planReconcile(root, manifest, desired, kitVersion, { refresh = false } = {}) {
   const plan = {
     refusals: [],
     notices: [],
@@ -293,7 +338,8 @@ export async function planReconcile(root, manifest, desired, kitVersion) {
     journalDirs: [],
     clearJournal: false,
     removeManifest: Boolean(manifest) && desired.ids.length === 0,
-    next: { files: [], hosts: [], links: [], merges: [], mergeFiles: [] },
+    runs: [],
+    next: { files: [], hosts: [], links: [], merges: [], mergeFiles: [], indexes: [] },
     write(path, content, note) {
       this.writes.push({ type: "write", path, content, note });
     },
@@ -337,6 +383,7 @@ export async function planReconcile(root, manifest, desired, kitVersion) {
   for (const file of mergeTargets) {
     await plan.attempt(() => planMergeFile(root, file, manifest, desired, plan));
   }
+  await planIndexes(root, manifest, desired, plan, refresh);
 
   // Directories an interrupted run created count as created by the kit.
   const createdDirs = new Set([...(manifest?.createdDirs ?? []), ...plan.journalDirs]);
@@ -358,13 +405,15 @@ export async function planReconcile(root, manifest, desired, kitVersion) {
     manifestActions.push({ type: "delete", path: MANIFEST_REL, note: "manifest" });
   } else if (desired.ids.length > 0) {
     for (const { path } of rmdirs) createdDirs.delete(path);
+    const { indexes, ...records } = plan.next;
     const next = {
       schemaVersion: SCHEMA_VERSION,
       kitVersion,
       installedAt: manifest?.installedAt ?? new Date().toISOString(),
       modules: desired.ids.map((id) => ({ id, params: desired.params[id] ?? {} })),
-      ...plan.next,
+      ...records,
       createdDirs: [...createdDirs].sort(),
+      ...(indexes.length > 0 ? { indexes } : {}),
     };
     if (!manifest || canonical(manifest) !== canonical(next)) {
       const content = `${JSON.stringify(next, null, 2)}\n`;
@@ -393,6 +442,7 @@ export async function planReconcile(root, manifest, desired, kitVersion) {
     notices: plan.notices,
     keptSeeded: plan.keptSeeded,
     keptYours: plan.keptYours,
+    runs: plan.runs,
     actions: [
       ...journalActions.before,
       ...plan.removals,
