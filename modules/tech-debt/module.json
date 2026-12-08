@@ -14,5 +14,6 @@
       "value": "node .harness/scripts/debt-lint.mjs",
       "createFile": false
     }
-  ]
+  ],
+  "group": "checks"
 }

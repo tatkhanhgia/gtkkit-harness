@@ -1,0 +1,10 @@
+{
+  "id": "rules-coding-principles",
+  "title": "Coding principles",
+  "description": "Written design rules: SOLID, DRY, KISS, YAGNI and the anti-patterns they prevent.",
+  "enforcement": ["text-only"],
+  "enforcementNote": "Text only: nothing checks the code against these rules. Agents read them through an AGENTS.md pointer.",
+  "required": false,
+  "requires": ["core"],
+  "group": "methodology"
+}

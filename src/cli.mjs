@@ -23,7 +23,7 @@ import { ensureTargetDir } from "./fsafe.mjs";
 import { installedIds, readManifest } from "./manifest.mjs";
 import { planReconcile } from "./planner.mjs";
 import { MANIFEST_REL, desiredState, loadRegistry } from "./registry.mjs";
-import { resolveParams, resolveSelection } from "./selection.mjs";
+import { keptModules, leftOutNotes, resolveParams, resolveSelection } from "./selection.mjs";
 import { GUESSES, suggestParams } from "./suggest.mjs";
 import { chooseInteractively } from "./tui.mjs";
 
@@ -169,15 +169,6 @@ async function flagSelection(registry, opts) {
   return { chosen: registry.presets[opts.preset] };
 }
 
-// Installed modules this kit no longer ships are removed by add/remove/update.
-function stillShipped(registry, ids) {
-  const gone = ids.filter((id) => !registry.modules.has(id));
-  return {
-    ids: ids.filter((id) => registry.modules.has(id)),
-    notes: gone.length ? [`no longer in the kit, removing: ${gone.join(", ")}`] : [],
-  };
-}
-
 async function cmdInstall(opts) {
   const interactive = opts.selectors.length === 0;
   if (interactive && !(process.stdin.isTTY && process.stdout.isTTY)) {
@@ -200,7 +191,9 @@ async function cmdInstall(opts) {
   } else {
     const { chosen, config } = await flagSelection(registry, opts);
     const sources = { flags: opts.params, config };
-    plan = await planFor(root, manifest, registry, sources)(resolveSelection(registry, chosen));
+    const ids = resolveSelection(registry, chosen);
+    plan = await planFor(root, manifest, registry, sources)(ids);
+    plan.notices = [...(plan.notices ?? []), ...leftOutNotes(registry, manifest, ids)];
   }
   return plan ? finish(root, "install", plan, opts) : 0;
 }
@@ -209,7 +202,7 @@ async function cmdAdd(opts) {
   if (opts.args.length === 0) throw new UsageError("add needs at least one module id");
   const { root, manifest } = await openTarget(opts, { mustBeInstalled: true });
   const registry = await loadModules();
-  const kept = stillShipped(registry, installedIds(manifest));
+  const kept = keptModules(registry, manifest);
   const ids = resolveSelection(registry, [...kept.ids, ...opts.args]);
   return finish(root, "add", await planFor(root, manifest, registry, { flags: opts.params })(ids), opts, kept.notes);
 }
@@ -218,7 +211,7 @@ async function cmdRemove(opts) {
   if (opts.args.length === 0) throw new UsageError("remove needs at least one module id");
   const { root, manifest } = await openTarget(opts, { mustBeInstalled: true });
   const registry = await loadModules();
-  const installed = installedIds(manifest);
+  const installed = [...installedIds(manifest), ...keptModules(registry, manifest).moved];
   const remaining = installed.filter((id) => !opts.args.includes(id));
   const refusals = [];
   for (const id of opts.args) {
@@ -232,7 +225,7 @@ async function cmdRemove(opts) {
     if (dependents.length > 0) refusals.push(`${id}: required by ${dependents.join(", ")} — remove those too`);
   }
   if (refusals.length > 0) return finish(root, "remove", { refusals, actions: [] }, opts);
-  const kept = stillShipped(registry, remaining);
+  const kept = keptModules(registry, manifest, opts.args);
   const plan = await planFor(root, manifest, registry)(resolveSelection(registry, kept.ids));
   return finish(root, "remove", plan, opts, kept.notes);
 }
@@ -240,7 +233,7 @@ async function cmdRemove(opts) {
 async function cmdUpdate(opts) {
   const { root, manifest } = await openTarget(opts, { mustBeInstalled: true });
   const registry = await loadModules();
-  const kept = stillShipped(registry, installedIds(manifest));
+  const kept = keptModules(registry, manifest);
   const ids = resolveSelection(registry, kept.ids);
   const plan = await planFor(root, manifest, registry, { flags: opts.params }, true)(ids);
   return finish(root, "update", plan, opts, kept.notes);
@@ -257,7 +250,7 @@ async function cmdUninstall(opts) {
 async function neverCreateOps(manifest) {
   try {
     const registry = await loadModules();
-    const { ids } = stillShipped(registry, installedIds(manifest));
+    const { ids } = keptModules(registry, manifest);
     return desiredState(registry, ids).ops.filter((op) => !op.createFile);
   } catch {
     return [];
@@ -290,13 +283,21 @@ async function cmdList(opts) {
   const installed = new Set(installedIds(manifest));
   const width = Math.max(...[...registry.modules.keys()].map((id) => id.length));
   console.log(`harness-kit list → ${root}   ([x] = installed)`);
-  for (const m of registry.modules.values()) {
+  const row = (m) => {
     const tags = [m.enforcement.join(", "), ...(m.required ? ["required"] : [])].join("; ");
-    console.log(`  [${installed.has(m.id) ? "x" : " "}] ${m.id.padEnd(width)}  (${tags})  ${m.description}`);
+    return `  [${installed.has(m.id) ? "x" : " "}] ${m.id.padEnd(width)}  (${tags})  ${m.description}`;
+  };
+  const sections = [
+    { title: "Always installed", ids: [...registry.modules.values()].filter((m) => m.required).map((m) => m.id) },
+    ...registry.groups,
+  ];
+  for (const { title, ids } of sections.filter((s) => s.ids.length > 0)) {
+    console.log(`${title}:`);
+    for (const id of ids) console.log(row(registry.modules.get(id)));
   }
-  for (const id of installed) {
-    if (!registry.modules.has(id)) console.log(`  [x] ${id.padEnd(width)}  (no longer in the kit)`);
-  }
+  const gone = [...installed].filter((id) => !registry.modules.has(id));
+  if (gone.length > 0) console.log("No longer in the kit:");
+  for (const id of gone) console.log(`  [x] ${id.padEnd(width)}  (no longer in the kit)`);
   return 0;
 }
 

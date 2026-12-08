@@ -11,5 +11,6 @@
     { "file": "package.json", "op": "set", "pointer": "/devDependencies/@commitlint~1config-conventional", "value": "^21.3.0", "createFile": false, "onConflict": "keep" },
     { "file": "package.json", "op": "set", "pointer": "/devDependencies/husky", "value": "^9.1.7", "createFile": false, "onConflict": "keep" },
     { "file": "package.json", "op": "set", "pointer": "/scripts/prepare", "value": "husky", "createFile": false }
-  ]
+  ],
+  "group": "git"
 }

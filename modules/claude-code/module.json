@@ -7,5 +7,6 @@
   "required": false,
   "requires": ["core"],
   "skillLinkDirs": [".claude/skills"],
-  "jsonMerge": []
+  "jsonMerge": [],
+  "group": "agents"
 }

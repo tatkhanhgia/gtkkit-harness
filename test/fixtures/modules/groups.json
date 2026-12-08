@@ -1,0 +1,5 @@
+[
+  { "id": "checks", "title": "Checks" },
+  { "id": "unused", "title": "Group without modules" },
+  { "id": "adapters", "title": "Agent adapters" }
+]

@@ -73,12 +73,13 @@ một thư mục con và không có file `.java`) rồi điền sẵn trong TUI;
 
 | Module | Kiểm thật bằng gì | Cần ở dự án đích |
 |---|---|---|
-| `core` (bắt buộc) | Chỉ là văn bản: bộ nhớ dự án `docs/ai-memory/`, nguyên tắc code (SOLID, DRY, KISS, YAGNI, luật comment), an toàn git, sổ nợ kỹ thuật, thư mục skill dùng chung `.agents/skills/`, khối khởi động trong `AGENTS.md`. | — |
+| `core` (bắt buộc) | Chỉ là văn bản: bộ nhớ dự án `docs/ai-memory/`, luật comment, an toàn git, sổ nợ kỹ thuật, thư mục skill dùng chung `.agents/skills/`, khối khởi động trong `AGENTS.md`. | — |
 | `claude-code` | Chỉ là văn bản: khối `CLAUDE.md` nạp `AGENTS.md`, link skill vào `.claude/skills/`. | — |
 | `codex` | Chỉ là văn bản: link skill vào `.codex/skills/`. | — |
 | `opencode` | Chỉ là văn bản: thêm `.agents/skills` vào `skills` của `opencode.json`. | — |
 | `runtime-hooks` | Hook PreToolUse chặn lệnh git phá huỷ (force push, push lên main/master, `reset --hard`, `push --prune`, xoá `main`/`master`/`dev` hay tag phiên bản `vX.Y.Z` trên remote, `pull --no-ff`/`--no-rebase`…) trong Claude Code và Codex. Đọc chữ của lệnh nên script/alias lọt qua được. | Node |
 | `drift-lint` | Lint `.harness/scripts/harness-lint.mjs` + workflow GitHub Actions: link skill hỏng, front matter skill sai, link hỏng trong `docs/ai-memory/`, mục nợ kỹ thuật thiếu trường. | Node (CI tự cài) |
+| `rules-coding-principles` | Chỉ là văn bản: SOLID, DRY, KISS, YAGNI và các anti-pattern chúng ngăn. Trước đây nằm trong `core`; bản đã cài chạy `update` vẫn giữ (xem dưới). | — |
 | `rules-clean-architecture` | Chỉ là văn bản: quy tắc phụ thuộc hướng vào trong, tầng, port/adapter, ranh giới module. | — |
 | `rules-gof` | Chỉ là văn bản: khi nào một design pattern (GoF) đáng dùng, khi nào chỉ thêm lớp vòng. Độc lập với `rules-clean-architecture`. | — |
 | `ratchet` | Workflow GitHub Actions làm đỏ PR khi một baseline đăng ký trong `.harness/ratchet.json` thêm dòng, hoặc bị gỡ khỏi danh sách, mà người duyệt chưa gắn nhãn `harness-ratchet-approved`. Người duyệt là danh sách `approvers` trên nhánh gốc (PR không tự thêm mình được), không có danh sách thì là chủ repo. Hook chặn agent gắn nhãn qua lệnh shell (`gh`, `curl`…). Chỉ chặn merge khi bạn đặt check này là bắt buộc; PR sửa được chính script kiểm. | Node |
@@ -90,9 +91,32 @@ một thư mục con và không có file `.java`) rồi điền sẵn trong TUI;
 | `anti-patterns` | Sổ lỗi lặp lại (seeded) + script nhắc các mục khớp file vừa đổi. Chỉ nhắc, luôn thoát 0. | Node |
 | `comment-lint` | Cảnh báo comment rác trong dòng vừa thêm (code bị comment, đánh dấu fold, nhắc kế hoạch, kể lại thay đổi). Chỉ cảnh báo; `--strict` mới làm đỏ. | Node |
 
+Module tuỳ chọn được chia nhóm, cả trong TUI lẫn `npx harness-kit list`:
+
+| Nhóm | Module |
+|---|---|
+| AI agent adapters | `claude-code`, `codex`, `opencode` |
+| Coding methodology | `rules-coding-principles`, `rules-clean-architecture`, `rules-gof` |
+| Git safety and workflow | `runtime-hooks`, `commitlint`, `git-tools` |
+| Lint and CI checks | `drift-lint`, `comment-lint`, `tech-debt`, `anti-patterns`, `ratchet`, `archunit-java` |
+| Tools and MCP servers | `gitnexus` |
+
+Trong TUI: phím cách trên tên nhóm chọn hoặc bỏ cả nhóm, trên một module thì chỉ
+module đó; Enter xác nhận. Màn "Plan" có "Go back and change the selection" để quay
+lại với đúng các ô đã tick.
+
 Preset: `minimal` = chỉ lõi; `recommended` = lõi + `claude-code`, `codex`, `opencode`,
-`runtime-hooks`, `drift-lint`; `all` = mọi module (gồm cả `archunit-java` — chỉ hợp
-với dự án Java). `npx harness-kit list` in danh sách kèm mô tả.
+`runtime-hooks`, `drift-lint`, `rules-coding-principles` (trước đây mọi bản cài đều có
+nguyên tắc code qua lõi, nên lối mặc định vẫn có); `all` = mọi module (gồm cả
+`archunit-java` — chỉ hợp với dự án Java).
+
+**Nguyên tắc code tách khỏi lõi.** Bản cài bằng kit cũ có
+`docs/ai-memory/CODING_PRINCIPLES.md` trong lõi. Chạy `update` bằng kit mới: file giữ
+nguyên, manifest ghi nó thuộc `rules-coding-principles`, kit in
+`note: kit content moved into module rules-coding-principles, kept installed`. Không
+muốn giữ thì `remove rules-coding-principles`. `install --modules …` vẫn là đúng tập đã
+chọn: bỏ sót module này thì file bị gỡ và lệnh in một dòng nhắc. File đã sửa tay thì
+kit dừng như mọi drift khác, không ghi gì.
 
 **Skill chỉ có một bản gốc** ở `.agents/skills/<tên>/`. `.claude/skills/` và
 `.codex/skills/` chứa symlink tương đối trỏ về đó, nên sửa một chỗ là mọi harness thấy.
@@ -108,7 +132,7 @@ Trên Windows cần bật symlink (Developer Mode, `git config core.symlinks tru
 | `update` | Khôi phục file kit bị thiếu, link hỏng, giá trị JSON bị mất; áp nội dung kit mới; dựng lại index GitNexus do kit dựng. |
 | `doctor` | Chỉ đọc. Báo đúng file/link bị sửa, hỏng hoặc thiếu. |
 | `uninstall` | Gỡ mọi thứ kit ghi; giữ nguyên nội dung của bạn. |
-| `list` | Liệt kê module. |
+| `list` | Liệt kê module theo nhóm, đánh dấu module đã cài. |
 
 Tuỳ chọn: `--dir <path>`, `--dry-run` (in kế hoạch, không ghi), `--yes`, `--help`,
 `--version`. Mã thoát: `0` thành công · `1` bị từ chối hoặc phát hiện vấn đề · `2` sai cú pháp.

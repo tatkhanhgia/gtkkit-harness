@@ -6,7 +6,7 @@ the whole directory.
 | Before you | Read in `docs/ai-memory/` |
 |---|---|
 | learn what the project is | `PROJECT.md` |
-| write or review code | `CODING_PRINCIPLES.md`, `CONVENTIONS.md` |
+| write or review code | `COMMENT_RULES.md`, `CONVENTIONS.md` |
 | build, test, run or release | `WORKFLOWS.md` |
 | commit, push, branch or delete work | `GIT_SAFETY.md` |
 | change documentation or claim something is done | `GOVERNANCE.md` |

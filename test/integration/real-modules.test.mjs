@@ -158,3 +158,22 @@ test("each optional module can be added and removed on its own", () => {
     if (closure(id).every((need) => need === id || need === "core")) assert.deepEqual(read(), before, id);
   }
 });
+
+test("the coding principles ship only with their module; without it no file or pointer mentions them", () => {
+  const dir = box.fixture("principles");
+  writeTxt(dir, "package.json", json({ name: "app" }));
+  shipped(dir, "install", "--modules", "drift-lint");
+  const files = (rel = "") => readdirSync(path.join(dir, rel), { withFileTypes: true }).flatMap((e) => {
+    const sub = path.join(rel, e.name);
+    return e.isDirectory() ? files(sub) : e.isFile() ? [sub] : [];
+  });
+  const mentions = files().filter((f) => /YAGNI|Liskov|CODING_PRINCIPLES/.test(readTxt(dir, f)));
+  assert.deepEqual(mentions, [], "a principles mention outside its module");
+  // drift-lint checks that every memory link resolves, so core must not link to the file.
+  const lint = spawnSync("sh", ["-c", readJson(dir, "package.json").scripts["harness:lint"]], { cwd: dir, encoding: "utf8" });
+  assert.equal(lint.status, 0, lint.stdout + lint.stderr);
+
+  shipped(dir, "add", "rules-coding-principles");
+  assert.match(readTxt(dir, "docs/ai-memory/CODING_PRINCIPLES.md"), /\*\*YAGNI:\*\*/);
+  assert.match(readTxt(dir, "AGENTS.md"), /read `docs\/ai-memory\/CODING_PRINCIPLES\.md`/);
+});

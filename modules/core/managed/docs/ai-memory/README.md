@@ -11,9 +11,12 @@ they differ from the kit.
 | Need | File |
 |---|---|
 | Documentation, verification and closeout rules | [GOVERNANCE.md](GOVERNANCE.md) |
-| General coding and comment rules | [CODING_PRINCIPLES.md](CODING_PRINCIPLES.md) |
+| How to write code comments | [COMMENT_RULES.md](COMMENT_RULES.md) |
 | Commit, push, branch and worktree rules | [GIT_SAFETY.md](GIT_SAFETY.md) |
 | When and how to record technical debt | [TECH_DEBT_RULES.md](TECH_DEBT_RULES.md) |
+
+Optional rule modules add more kit-owned files here; each one adds a pointer to
+`AGENTS.md` that names its file.
 
 Project files. They are yours: fill them in and keep them current.
 
@@ -36,8 +39,9 @@ When sources disagree, the higher one wins:
 2. `GOVERNANCE.md` and `GIT_SAFETY.md`.
 3. Accepted decisions in `DECISIONS/` (a newer one beats an older one).
 4. `CONVENTIONS.md`, `PROJECT.md`, `WORKFLOWS.md`.
-5. `CODING_PRINCIPLES.md` and `TECH_DEBT_RULES.md`, the general defaults. A
-   project rule replaces one of them when it names the rule it replaces.
+5. `COMMENT_RULES.md`, `TECH_DEBT_RULES.md` and the rules optional modules add,
+   the general defaults. A project rule replaces one of them when it names the
+   rule it replaces.
 6. Everything else. `FAILURES.md` and `TECH_DEBT.md` are records, not rules.
 
 If two sources at the same level disagree, ask instead of choosing silently.
