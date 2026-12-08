@@ -1,0 +1,49 @@
+{
+  "id": "gitnexus",
+  "title": "GitNexus code graph",
+  "description": "A skill for querying a GitNexus code graph before editing. GitNexus is third-party, licensed PolyForm Noncommercial 1.0.0 (check that your use is allowed) and needs Node ^22.18 or >=24.11.",
+  "enforcement": ["hook"],
+  "enforcementNote": "The hook blocks `gitnexus analyze` in Claude Code and Codex shell calls unless it has --index-only, --watch, or both --skip-agents-md and --skip-skills without --skills; package scripts, wrappers and your own terminal are not covered. Querying the graph before editing is text only. The kit installs neither GitNexus nor an index. The MCP server is registered for Claude Code only (.mcp.json, gitnexus@1.6.12, fetched by npx on first start); an existing different `gitnexus` server entry makes install stop before writing anything.",
+  "required": false,
+  "requires": ["core", "runtime-hooks"],
+  "jsonMerge": [
+    {
+      "file": ".claude/settings.json",
+      "op": "append",
+      "pointer": "/hooks/PreToolUse",
+      "key": "/hooks/0/command",
+      "value": {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.harness/hooks/gitnexus-guard.mjs\"" }
+        ]
+      },
+      "ifModules": ["claude-code"]
+    },
+    {
+      "file": ".codex/hooks.json",
+      "op": "append",
+      "pointer": "/hooks/PreToolUse",
+      "key": "/hooks/0/command",
+      "value": {
+        "matcher": "Bash|shell|exec_command|unified_exec",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$(git rev-parse --show-toplevel)/.harness/hooks/gitnexus-guard.mjs\"",
+            "timeout": 30,
+            "statusMessage": "Checking GitNexus flags"
+          }
+        ]
+      },
+      "ifModules": ["codex"]
+    },
+    {
+      "file": ".mcp.json",
+      "op": "set",
+      "pointer": "/mcpServers/gitnexus",
+      "value": { "command": "npx", "args": ["-y", "gitnexus@1.6.12", "mcp"] },
+      "ifModules": ["claude-code"]
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+{
+  "id": "archunit-java",
+  "title": "Java architecture tests",
+  "description": "ArchUnit tests for Clean Architecture package layers with a frozen violation baseline; needs a JDK and the ArchUnit and JUnit 5 test dependencies.",
+  "enforcement": ["test"],
+  "enforcementNote": "The JUnit class harness.architecture.CleanArchitectureTest fails the build when domain, application or usecase classes depend outwards, or top-level packages form a cycle; it runs only where your build runs tests. The kit does not edit your build file: add the test dependencies com.tngtech.archunit:archunit:1.5.1 and org.junit.jupiter:junit-jupiter:5.13.4 (see docs/ai-memory/ARCHITECTURE_TESTS.md), otherwise test compilation fails. Layers are the direct sub-packages of the root package; the kit installs one copy at the repository root.",
+  "required": false,
+  "requires": ["ratchet"],
+  "skillLinkDirs": [],
+  "params": [
+    {
+      "name": "rootPackage",
+      "prompt": "Root Java package",
+      "pattern": "^[a-z_][a-z0-9_]*(\\.[a-z_][a-z0-9_]*)*$",
+      "default": "com.example"
+    }
+  ],
+  "jsonMerge": [
+    {
+      "file": ".harness/ratchet.json",
+      "op": "set",
+      "pointer": "/stores/archunit-java/path",
+      "value": "src/test/archunit/violation-store"
+    }
+  ]
+}

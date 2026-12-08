@@ -1,0 +1,42 @@
+{
+  "id": "git-tools",
+  "title": "Worktree and release tools",
+  "description": "Task worktrees, the next SemVer from Conventional Commits, release rules and a guard against writing outside the current worktree; needs Node 20+.",
+  "enforcement": ["hook"],
+  "enforcementNote": "The hook stops Claude Code and Codex file-edit tools, in a session started in a linked worktree, from writing into another worktree of the same repository; shell writes are not checked and it applies only when that adapter module is installed. wt.mjs refuses to remove a worktree with uncommitted or untracked files unless --force. The release rules are text only.",
+  "required": false,
+  "requires": ["core"],
+  "jsonMerge": [
+    {
+      "file": ".claude/settings.json",
+      "op": "append",
+      "pointer": "/hooks/PreToolUse",
+      "key": "/hooks/0/command",
+      "value": {
+        "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+        "hooks": [
+          { "type": "command", "command": "node \"$CLAUDE_PROJECT_DIR/.harness/hooks/worktree-guard.mjs\"" }
+        ]
+      },
+      "ifModules": ["claude-code"]
+    },
+    {
+      "file": ".codex/hooks.json",
+      "op": "append",
+      "pointer": "/hooks/PreToolUse",
+      "key": "/hooks/0/command",
+      "value": {
+        "matcher": "Edit|Write|^apply_patch$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$(git rev-parse --show-toplevel)/.harness/hooks/worktree-guard.mjs\"",
+            "timeout": 30,
+            "statusMessage": "Checking worktree boundary"
+          }
+        ]
+      },
+      "ifModules": ["codex"]
+    }
+  ]
+}

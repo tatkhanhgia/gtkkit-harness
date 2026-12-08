@@ -1,0 +1,8 @@
+{
+  "id": "core",
+  "title": "Core memory",
+  "description": "Memory hub, host pointers and the ai-memory skill.",
+  "enforcement": ["text-only"],
+  "enforcementNote": "Agents read it; nothing checks it.",
+  "required": true
+}

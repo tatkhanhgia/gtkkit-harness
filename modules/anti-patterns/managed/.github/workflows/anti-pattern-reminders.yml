@@ -1,0 +1,16 @@
+name: anti-pattern-reminders
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  anti-pattern-reminders:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node .harness/scripts/anti-pattern-reminders.mjs --base "${{ github.event.pull_request.base.sha }}" --format github

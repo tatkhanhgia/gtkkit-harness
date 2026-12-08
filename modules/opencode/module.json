@@ -1,0 +1,19 @@
+{
+  "id": "opencode",
+  "title": "OpenCode adapter",
+  "description": "Adds .agents/skills to the skill folders in opencode.json (text only).",
+  "enforcement": ["text-only"],
+  "enforcementNote": "Text only: OpenCode loads the skills listed in opencode.json. Nothing is blocked or checked. A commented (JSONC) opencode.json is refused.",
+  "required": false,
+  "requires": ["core"],
+  "skillLinkDirs": [],
+  "jsonMerge": [
+    {
+      "file": "opencode.json",
+      "op": "append",
+      "pointer": "/skills",
+      "key": "",
+      "value": ".agents/skills"
+    }
+  ]
+}

@@ -1,0 +1,9 @@
+{
+  "id": "rules-gof",
+  "title": "Design pattern rules",
+  "description": "Written rules for when a classic (Gang of Four) design pattern helps and when it only adds indirection.",
+  "enforcement": ["text-only"],
+  "enforcementNote": "Text only: nothing checks pattern use. Agents read the rules through an AGENTS.md pointer.",
+  "required": false,
+  "requires": ["core"]
+}

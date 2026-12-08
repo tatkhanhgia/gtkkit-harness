@@ -1,0 +1,42 @@
+name: harness-ratchet
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+concurrency:
+  group: harness-ratchet-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  issues: read
+  pull-requests: read
+
+jobs:
+  harness-ratchet:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Read the label history
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: >-
+          gh api --paginate "repos/$REPO/issues/$PR_NUMBER/events"
+          --jq '.[] | select(.event == "labeled" or .event == "unlabeled") | {event, label: .label.name, actor: .actor.login}'
+          > "$RUNNER_TEMP/label-events.jsonl"
+      - name: Check that no baseline grew
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          APPROVER: ${{ github.repository_owner }}
+        run: >-
+          node .harness/ratchet/ratchet.mjs --format github --base "$BASE_SHA" --head "$HEAD_SHA"
+          --label-events "$RUNNER_TEMP/label-events.jsonl" --approver "$APPROVER"

@@ -1,0 +1,11 @@
+{
+  "id": "codex",
+  "title": "Codex adapter",
+  "description": "Links shared skills into .codex/skills; Codex reads AGENTS.md natively (text only).",
+  "enforcement": ["text-only"],
+  "enforcementNote": "Text only: Codex reads AGENTS.md without any extra file, and this module only links the skills. Nothing is blocked or checked.",
+  "required": false,
+  "requires": ["core"],
+  "skillLinkDirs": [".codex/skills"],
+  "jsonMerge": []
+}

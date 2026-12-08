@@ -1,0 +1,4 @@
+{
+  "minimal": [],
+  "recommended": ["claude-code", "runtime-hooks"]
+}

@@ -1,0 +1,19 @@
+{
+  "id": "drift-lint",
+  "title": "Harness drift lint",
+  "description": "A lint for skill links, skill front matter, memory links and debt entries, run in GitHub Actions.",
+  "enforcement": ["lint", "ci"],
+  "enforcementNote": "`node .harness/scripts/harness-lint.mjs` fails on a skill entry that is not a relative link into .agents/skills, bad skill front matter, a broken inline link in docs/ai-memory/*.md, or an incomplete TECH_DEBT.md entry; a missing or old last_verified only warns. The GitHub Actions workflow runs it on push and pull request; make it a required check to block merges. Other CI systems need their own job.",
+  "required": false,
+  "requires": ["core"],
+  "skillLinkDirs": [],
+  "jsonMerge": [
+    {
+      "file": "package.json",
+      "op": "set",
+      "pointer": "/scripts/harness:lint",
+      "value": "node .harness/scripts/harness-lint.mjs",
+      "createFile": false
+    }
+  ]
+}

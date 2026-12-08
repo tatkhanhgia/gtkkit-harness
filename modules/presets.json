@@ -1,0 +1,9 @@
+{
+  "minimal": [],
+  "recommended": ["claude-code", "codex", "opencode", "runtime-hooks", "drift-lint"],
+  "all": [
+    "claude-code", "codex", "opencode", "runtime-hooks", "drift-lint",
+    "rules-clean-architecture", "rules-gof", "ratchet", "archunit-java", "tech-debt",
+    "commitlint", "git-tools", "gitnexus", "anti-patterns", "comment-lint"
+  ]
+}

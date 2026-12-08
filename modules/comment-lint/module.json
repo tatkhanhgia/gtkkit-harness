@@ -1,0 +1,9 @@
+{
+  "id": "comment-lint",
+  "title": "Comment hygiene check",
+  "description": "Warns about noisy comment lines that a change adds; needs Node 20+.",
+  "enforcement": ["lint", "ci"],
+  "enforcementNote": "Heuristic and report-only: it looks for commented-out code, editor folds, plan references and change narration in added full-line comments. The GitHub workflow comment-lint annotates pull requests and still passes; run the script with --strict to make findings fail. Other comment rules stay text only.",
+  "required": false,
+  "requires": ["core"]
+}

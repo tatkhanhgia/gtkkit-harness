@@ -1,0 +1,6 @@
+node_modules/
+.tmp-test/
+.tmp-smoke/
+.tmp-verify/
+*.tgz
+.DS_Store

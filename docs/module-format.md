@@ -1,0 +1,301 @@
+# Module format (harness-kit v2)
+
+This file is the contract between the installer engine (`src/`) and module
+payloads (`modules/`). Module authors and engine code both follow it.
+
+## Layout
+
+```
+modules/
+  presets.json                 # named selections, see "Presets"
+  <id>/
+    module.json                # metadata and declarative operations
+    managed/<target path>      # files the kit owns (restored on update)
+    seeded/<target path>       # starter files the user owns after install
+    blocks/<host path>         # text stamped as a marker block into a host file
+```
+
+`<id>` matches `^[a-z][a-z0-9-]{1,39}$` and equals the directory name.
+`<target path>` is the path relative to the target repository root, for
+example `modules/core/managed/docs/ai-memory/README.md` installs
+`docs/ai-memory/README.md`. Every file under `managed/`, `seeded/` and
+`blocks/` is installed; there is no per-file list to keep in sync.
+
+Two modules must never install the same target path. The registry refuses to
+load a module set that violates this.
+
+## module.json
+
+```json
+{
+  "id": "runtime-hooks",
+  "title": "Runtime guard hooks",
+  "description": "One sentence a user reads in the TUI.",
+  "enforcement": ["hook"],
+  "enforcementNote": "What actually blocks or checks, and where. Say 'text only' when nothing does.",
+  "required": false,
+  "requires": ["core"],
+  "skillLinkDirs": [],
+  "jsonMerge": []
+}
+```
+
+| Field | Type | Meaning |
+|---|---|---|
+| `id`, `title`, `description` | string | Required. Description is one line, English. |
+| `enforcement` | array of `text-only` \| `hook` \| `lint` \| `ci` \| `test` | Required, non-empty. `text-only` cannot be combined with another value. |
+| `enforcementNote` | string | Required. Names the real mechanism (U5). |
+| `required` | boolean | `true` = core: always installed, shown as fixed in the TUI. |
+| `requires` | array of ids | Installed automatically with this module; removal of a required-by module is refused. Cycles are refused. |
+| `skillLinkDirs` | array of dir paths | Adapter only. For every installed skill `<name>` the engine creates `<dir>/<name>` as a relative symlink to `.agents/skills/<name>`. |
+| `jsonMerge` | array of merge ops | See "JSON merge". |
+| `params` | array of param specs | Optional. See "Parameters". |
+
+Unknown fields are refused, so typos fail loudly.
+
+## Parameters
+
+A module may ask the installer for values, for example the root Java package
+to check:
+
+```json
+"params": [
+  { "name": "rootPackage", "prompt": "Root Java package to check",
+    "pattern": "^[a-z_][a-z0-9_]*(\\.[a-z_][a-z0-9_]*)*$", "default": "com.example" }
+]
+```
+
+- `name` matches `^[a-zA-Z][a-zA-Z0-9]{0,39}$`, unique in the module.
+  `prompt` is one line. `pattern` is required and anchored; a value that does
+  not match is a usage error (exit 2). `default` is optional and must match.
+- Values come from, highest first: `--param <module>.<name>=<value>`
+  (repeatable), `--config` `{"modules": [...], "params": {"<module>": {"<name>": "<value>"}}}`,
+  the TUI (a text prompt per param of each newly selected module, prefilled
+  with the default), the value recorded in the manifest, the default. A
+  module being installed with a param that has no value from any source is a
+  usage error. A `--param` for a module that is not selected is a usage
+  error.
+- Substitution: `{{param:<name>}}` is replaced in files under `seeded/` only.
+  Managed files and blocks stay byte-identical across installs, so drift and
+  checksums do not depend on params; a managed script reads the value from
+  the seeded file. An unknown `{{param:...}}` in a seeded file is a registry
+  error.
+- The manifest records the values in `modules[].params`. `update`, `add` and
+  `doctor` reuse them. Changing the value of an installed module is not
+  supported: edit the seeded file, or `remove` and `add` the module.
+
+## Shared payload contract: the ratchet registry
+
+`.harness/ratchet.json` lists the baselines that may only shrink. It is a JSON
+merge file: modules add entries with `set` ops, and the user may add entries
+by hand.
+
+```json
+{ "stores": {
+    "archunit-java": { "path": "src/test/archunit/violation-store", "debt": "TD-3" },
+    "my-allowlist":  { "path": "config/legacy-allowlist.txt" } } }
+```
+
+- A store is a file or a directory (every regular file under it, recursively).
+  Its content is the set of lines over its files; blank lines and lines that
+  start with `#` are ignored.
+- Growth = a line in the head content that the merge base does not have, per
+  file path. Deleting or reordering lines is never growth.
+- A module that ships a store owns only `/stores/<id>/path` (one `set` op).
+  `approvers` is the user's; no module writes it.
+  `debt` is the user's, written by hand: it names the `TECH_DEBT.md` entry
+  (`TD-<n>`) that explains the store. A store whose content is not empty must
+  have an open debt entry; an empty store needs none.
+- The check covers stores registered at the merge base or at head. A store
+  registered at the merge base that is gone at head, or whose path changed,
+  fails like growth. A store, or a directory above it, that is a symlink fails.
+- A change to the top-level `approvers` key between the merge base and head
+  is gated like growth. A value at head that is not a valid list still counts
+  as a change, not as bad input.
+- The approval label is `harness-ratchet-approved`. It counts when the newest
+  event for it is an approver adding it. Approvers are read from the `--base`
+  commit itself (`pull_request.base.sha` in CI), never from the merge base or
+  head: the logins in `approvers` (a non-empty array of GitHub logins,
+  case-insensitive; `[bot]` accounts are rejected), or `--approver`
+  (`github.repository_owner`) when the key or the file is absent. A list that
+  is present but invalid, or a registry that does not parse at that commit,
+  fails closed: nobody can approve, and gated pull requests report the field.
+  Agents are blocked from naming the label in GitHub commands.
+- On an organization-owned repository without a list no login equals the
+  owner, so nothing can be approved until a list lands on the base branch.
+- `.harness/scripts/debt-lint.mjs` (module `tech-debt`) enforces the debt rule;
+  the ratchet itself does not.
+
+## Skills
+
+A skill is any directory `managed/.agents/skills/<name>/` that contains
+`SKILL.md`. The installed skill set is the union over installed modules.
+`.agents/skills/` is the only editable copy; harness directories hold links.
+
+The desired link set is {link dirs of installed adapters} x {installed
+skills}: `<dir>/<name>` is a relative symlink to `.agents/skills/<name>`. A
+link belongs to the adapter that declared the dir. Links outside the desired
+set are deleted before their skill dir. A real file or dir already at a link
+path blocks the install (preflight). Two modules providing the same skill name
+are refused by the registry.
+
+## Tiers
+
+- **managed**: kit-owned. `update` rewrites it when missing. Local edits are
+  drift: `doctor` reports `FAIL`, `update` and `uninstall` refuse before any
+  write. `uninstall`/`remove` deletes it.
+- **seeded**: written once when absent. Never overwritten, never deleted.
+- **block**: `blocks/<host>` is wrapped in
+  `<!-- harness-kit:begin <id> -->` / `<!-- harness-kit:end <id> -->` and
+  prepended to the host file (created if absent). Edits inside the markers are
+  drift. Removal strips the block and the separator it added; a host file the
+  kit created and that is empty afterwards is deleted.
+- **link**: see Skills. A symlink at the path that points elsewhere is drift.
+  A link whose target is gone is `WARN broken`; `update` restores it when the
+  skill is still installed. A regular file whose bytes equal the recorded
+  target (a Windows clone with `core.symlinks=false`) is
+  `WARN link-unsupported` with the hint "enable Developer Mode,
+  `git config core.symlinks true`, re-checkout"; `update` and `uninstall` may
+  replace or delete it. Any other non-link at the path is drift. Copy mode is
+  not supported.
+
+## JSON merge
+
+Merge ops edit JSON files the user may own (`.claude/settings.json`,
+`.codex/hooks.json`, `package.json`, `opencode.json`). Each op:
+
+```json
+{ "file": ".claude/settings.json", "op": "append",
+  "pointer": "/hooks/PreToolUse", "key": "/hooks/0/command",
+  "value": { "matcher": "Bash", "hooks": [{ "type": "command", "command": "node guard.mjs" }] },
+  "createFile": true, "ifModules": ["claude-code"] }
+```
+
+| Field | Meaning |
+|---|---|
+| `file` | Target path. |
+| `op` | `set` (object key) or `append` (array element). |
+| `pointer` | RFC 6901 pointer with no numeric or `-` segment. For `set`, the key to set. For `append`, the array. |
+| `key` | `append` only, required. Pointer relative to the element whose value identifies the element. `""` = the whole element (plain string arrays such as `opencode.json` `skills`). |
+| `value` | Any JSON value. |
+| `createFile` | Default `true`. `false` = skip the op when the file is absent (do not create `package.json` in a non-Node repo). |
+| `ifModules` | Optional. Op applies only while every listed module is installed. |
+
+Hashes (`valueSha256`, `keySha256`) are sha256 of the canonical JSON form:
+object keys sorted by code point, no whitespace (RFC 8785 for the values the
+kit writes). Removal therefore never needs the module payload.
+
+Ownership contract:
+
+1. A `set` is identified by `(file, pointer)`. An `append` is identified by
+   `(file, pointer, key value)`. No two installed modules may declare the same
+   `set` identity or the same `append` identity; the registry refuses.
+2. `set` on a key with no manifest record: absent -> write it and own it;
+   present and deep-equal -> record `preexisting`, never removed; present and
+   different -> conflict, refuse before any write.
+3. `append`: no element with the same key -> push to the end and own it. An
+   element deep-equal to the value -> own one such element (if the kit did
+   not write it, record `preexisting`); deep-equal copies are a multiset and the
+   kit removes at most one. An element with the same key but a different value
+   -> `merge-drift`: `doctor` FAIL, `update`/`remove`/`uninstall` refuse before
+   any write. Exception: a `preexisting` element belongs to the user, so a later
+   edit to it is `WARN merge-released` (rule 8), never merge-drift.
+4. Missing parent objects/arrays are created and recorded per file (see
+   `mergeFiles`). A created pointer is removed when it is empty and no remaining
+   merge record lies under it. A file the kit created is deleted when it is `{}`.
+5. Removal: `set` deletes the key only if its value still hashes to the owned
+   value. `append` removes one element deep-equal to the owned value.
+   `preexisting` and `released` records are dropped from the manifest without
+   touching the file.
+6. Refuse before any write when a merge file is a symlink or not a regular
+   file, is not UTF-8, has a byte-order mark, has comments (JSONC), has
+   duplicate object keys, fails to parse, has a non-object root, or a pointer
+   crosses a non-container.
+7. A rewrite changes only what the operations change: unchanged values keep
+   their bytes (layout, indent, line endings, final newline, key order, number
+   and string spelling). New content takes the style of the container it joins;
+   an empty container the kit fills takes its parent's style, and `{ }` may come
+   back as `{}`. Files the kit creates are two-space JSON. All removals and
+   additions for one file are applied to one in-memory document, removals
+   first. If the edited text does not re-parse deep-equal to that document, the
+   whole file is re-serialized instead (detected indent, final newline kept;
+   a one-line array is then reflowed, integer-like keys move first and integers
+   beyond 2^53 lose precision). Byte-exact restore is not promised for merged
+   files; semantic restore is.
+8. `doctor`: an owned value that is gone is `WARN merge-missing`; `update` adds
+   it back (a `createFile: false` op whose file is gone is skipped instead). A
+   `set` value or a `preexisting` element the user changed is
+   `WARN merge-released`; the record
+   stays with `"released": true`, and ops matching a released record are
+   skipped from then on.
+9. `update` reconciles: manifest merge records with no current op (the module
+   or op left the kit) are removed by rule 5, then current ops are applied.
+
+## Preflight
+
+Before the first write the engine builds the whole plan in memory and refuses,
+writing zero bytes, on any of:
+
+- a manifest that is not schema 2, or names a higher `schemaVersion` or an
+  unknown `op`;
+- a registry error: unknown field, duplicate target path, duplicate skill,
+  duplicate merge identity, unknown or cyclic `requires`;
+- a symlink in any parent segment of a planned path (the final segment may be
+  a symlink only for link-tier paths);
+- managed or host-block drift, malformed or duplicate `begin/end <id>` markers,
+  markers with no manifest record;
+- any merge refusal from rule 3 or 6, or a `set` conflict;
+- a link-path collision (preflight for links above).
+
+If an I/O error happens during execution, recovery relies on write order: the
+manifest is written last on install and removed last on uninstall. A file at a
+managed path whose bytes equal the kit's is adopted, so re-running an
+interrupted install succeeds; a different file is a collision. Blocks stamped
+without a manifest record still refuse; strip them by hand and re-run.
+
+Trust boundary: the manifest is trusted as far as anyone with write access to
+the repository is. `uninstall` deletes a recorded path only when its sha256
+still matches and the path stays inside the repository and outside `.git`.
+
+Known limits: a host file or link directory that is itself a symlink (for
+example `CLAUDE.md -> AGENTS.md`) is refused. Installed files do not keep an
+executable bit, so payload scripts are run through `node`. `npm pack` drops
+files named `.gitignore`, so a payload must not ship one.
+
+## Manifest
+
+`.harness/manifest.json`, schema version 2:
+
+```json
+{
+  "schemaVersion": 2,
+  "kitVersion": "2.0.0",
+  "installedAt": "ISO-8601",
+  "modules": [{ "id": "core", "params": {} }, { "id": "claude-code", "params": {} }],
+  "files": [{ "path": "...", "tier": "managed|seeded", "module": "core", "sha256": "..." }],
+  "hosts": [{ "path": "AGENTS.md", "module": "core", "blockSha256": "...", "separator": "\n\n", "existed": false }],
+  "links": [{ "path": ".claude/skills/ai-memory", "target": "../../.agents/skills/ai-memory", "module": "claude-code" }],
+  "merges": [{ "file": "package.json", "module": "drift-lint", "op": "set", "pointer": "/scripts/harness:lint",
+               "key": null, "keySha256": null, "valueSha256": "...", "preexisting": false, "released": false }],
+  "mergeFiles": [{ "file": "package.json", "fileCreated": false, "createdPointers": [] }],
+  "createdDirs": [".harness", ".claude/skills"]
+}
+```
+
+`params` holds the values of the module's parameters (`{}` when it has none).
+`createdDirs` lists directories the kit created; each is removed when empty
+after a removal.
+Optional additive fields do not bump `schemaVersion`. A schema-1 manifest
+(harness-kit 0.1.x) is refused with a message telling the user to run
+`uninstall` with 0.1.x first.
+
+## Presets
+
+`modules/presets.json` maps a name to optional module ids:
+
+```json
+{ "minimal": [], "recommended": ["claude-code", "codex", "opencode", "runtime-hooks", "drift-lint"] }
+```
+
+Required modules are always added. `--config <file>` reads
+`{ "modules": [...] }` with the same meaning.

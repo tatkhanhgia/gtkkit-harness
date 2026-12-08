@@ -1,0 +1,27 @@
+{
+  "id": "runtime-hooks",
+  "title": "Runtime hooks",
+  "description": "Guards destructive shell commands through agent hooks.",
+  "enforcement": ["hook"],
+  "enforcementNote": "Blocks only in runtimes that run the hook.",
+  "jsonMerge": [
+    {
+      "file": ".claude/settings.json",
+      "op": "append",
+      "pointer": "/hooks/PreToolUse",
+      "key": "/hooks/0/command",
+      "value": {
+        "matcher": "Bash",
+        "hooks": [{ "type": "command", "command": "sh .harness/hooks/guard.sh" }]
+      },
+      "ifModules": ["claude-code"]
+    },
+    {
+      "file": "opencode.json",
+      "op": "append",
+      "pointer": "/skills",
+      "key": "",
+      "value": ".agents/skills"
+    }
+  ]
+}

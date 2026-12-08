@@ -1,0 +1,11 @@
+{
+  "id": "core",
+  "title": "Core memory and rules",
+  "description": "Project memory hub, general rules, a shared skills folder and an AGENTS.md bootstrap block (text only, nothing is enforced).",
+  "enforcement": ["text-only"],
+  "enforcementNote": "Text only: agents are asked to follow these files. Nothing blocks or checks them; the drift-lint and runtime-hooks modules add checks for some of the rules.",
+  "required": true,
+  "requires": [],
+  "skillLinkDirs": [],
+  "jsonMerge": []
+}

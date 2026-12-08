@@ -1,0 +1,9 @@
+{
+  "id": "claude-code",
+  "title": "Claude Code adapter",
+  "description": "Links shared skills into .claude/skills.",
+  "enforcement": ["text-only"],
+  "enforcementNote": "Discovery only.",
+  "requires": ["core"],
+  "skillLinkDirs": [".claude/skills"]
+}

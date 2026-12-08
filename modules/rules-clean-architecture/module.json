@@ -1,0 +1,9 @@
+{
+  "id": "rules-clean-architecture",
+  "title": "Clean Architecture rules",
+  "description": "Written rules for the dependency rule, layers, ports and adapters, and module boundaries.",
+  "enforcement": ["text-only"],
+  "enforcementNote": "Text only: nothing checks these rules. Agents read them through an AGENTS.md pointer; enforce the ones you care about with your own architecture tests.",
+  "required": false,
+  "requires": ["core"]
+}

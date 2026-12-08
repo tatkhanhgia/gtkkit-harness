@@ -1,0 +1,46 @@
+{
+  "id": "ratchet",
+  "title": "Shrink-only baselines",
+  "description": "Fails a pull request that adds lines to a registered baseline unless an approver approves it: a login in \"approvers\" on the base branch, or the repository owner when there is none; needs Node.js.",
+  "enforcement": ["ci", "hook"],
+  "enforcementNote": "The GitHub Actions workflow runs `node .harness/ratchet/ratchet.mjs` on pull requests and fails when a store in .harness/ratchet.json gained lines, or was removed or moved, or the \"approvers\" list changed, since the merge base, unless the newest harness-ratchet-approved label event is an approver adding it; make it a required check to block merges. Approvers are the logins in \"approvers\" at the base branch commit, never the pull request's own copy; with no list the approver is the repository owner, which on an organization repository is the organization, so nobody can approve there until a list exists. A list that cannot be read fails closed. A pull request can edit the check itself. A PreToolUse hook blocks shell commands that name the label and reach GitHub, only in Claude Code and Codex with that adapter module installed; MCP tools, scripts and your own terminal are not covered, and Codex needs the hooks feature on and the hook trusted via /hooks. Needs Node.js wherever the hook or the check runs. Other CI systems need their own job.",
+  "required": false,
+  "requires": ["core"],
+  "skillLinkDirs": [],
+  "jsonMerge": [
+    {
+      "file": ".claude/settings.json",
+      "op": "append",
+      "pointer": "/hooks/PreToolUse",
+      "key": "/hooks/0/command",
+      "value": {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.harness/hooks/label-guard.mjs\""
+          }
+        ]
+      },
+      "ifModules": ["claude-code"]
+    },
+    {
+      "file": ".codex/hooks.json",
+      "op": "append",
+      "pointer": "/hooks/PreToolUse",
+      "key": "/hooks/0/command",
+      "value": {
+        "matcher": "Bash|shell|exec_command|unified_exec",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$(git rev-parse --show-toplevel)/.harness/hooks/label-guard.mjs\"",
+            "timeout": 30,
+            "statusMessage": "Checking the ratchet approval label"
+          }
+        ]
+      },
+      "ifModules": ["codex"]
+    }
+  ]
+}

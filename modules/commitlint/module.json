@@ -1,0 +1,15 @@
+{
+  "id": "commitlint",
+  "title": "Commit message check",
+  "description": "husky and commitlint reject non-Conventional commit messages; needs a package.json and Node 22.12+, then `npm install`.",
+  "enforcement": ["hook"],
+  "enforcementNote": "A local commit-msg git hook, active only after `npm install` has run husky in that checkout (each new worktree too); `git commit --no-verify` skips it and nothing checks messages in CI. Without a package.json the hook is not wired. An existing .husky/commit-msg, or a different prepare script, husky or commitlint range in package.json, makes install stop before writing anything; an existing commitlint.config.mjs is kept, and an existing commitlint.config.js wins over the seeded .mjs, which is then unused.",
+  "required": false,
+  "requires": ["core"],
+  "jsonMerge": [
+    { "file": "package.json", "op": "set", "pointer": "/devDependencies/@commitlint~1cli", "value": "^21.3.0", "createFile": false },
+    { "file": "package.json", "op": "set", "pointer": "/devDependencies/@commitlint~1config-conventional", "value": "^21.3.0", "createFile": false },
+    { "file": "package.json", "op": "set", "pointer": "/devDependencies/husky", "value": "^9.1.7", "createFile": false },
+    { "file": "package.json", "op": "set", "pointer": "/scripts/prepare", "value": "husky", "createFile": false }
+  ]
+}

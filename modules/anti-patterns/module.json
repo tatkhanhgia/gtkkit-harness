@@ -1,0 +1,9 @@
+{
+  "id": "anti-patterns",
+  "title": "Anti-pattern ledger",
+  "description": "A ledger of repeated mistakes and a reminder that lists the entries matching changed files; needs Node 20+.",
+  "enforcement": ["ci"],
+  "enforcementNote": "Advisory only: the reminder always exits 0 and never blocks. The GitHub workflow anti-pattern-reminders annotates pull requests; the admission and retirement rules are text.",
+  "required": false,
+  "requires": ["core"]
+}

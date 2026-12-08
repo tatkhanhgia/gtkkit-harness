@@ -1,0 +1,18 @@
+{
+  "id": "tech-debt",
+  "title": "Technical debt lint",
+  "description": "Checks that every non-empty ratchet baseline names an open debt entry; needs Node 20+ to run (CI installs it).",
+  "enforcement": ["lint", "ci"],
+  "enforcementNote": "debt-lint fails when a store in .harness/ratchet.json has content but no open TECH_DEBT.md entry, or a closed entry has no pull request number. The GitHub workflow harness-debt runs it on push and pull request; it blocks a merge only if you make that check required.",
+  "required": false,
+  "requires": ["core"],
+  "jsonMerge": [
+    {
+      "file": "package.json",
+      "op": "set",
+      "pointer": "/scripts/harness:debt",
+      "value": "node .harness/scripts/debt-lint.mjs",
+      "createFile": false
+    }
+  ]
+}

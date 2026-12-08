@@ -1,0 +1,46 @@
+{
+  "id": "runtime-hooks",
+  "title": "Runtime guard hooks",
+  "description": "A PreToolUse hook that blocks destructive git commands in Claude Code and Codex.",
+  "enforcement": ["hook"],
+  "enforcementNote": "Blocks force pushes (also --force-with-lease), pushes to main or master, push --prune, deleting the remote main, master or dev branch or a version tag, pulls that force a merge commit, hook and signing bypass, reset --hard, clean -f, whole-tree checkout/restore and forced deletion of main, master or dev. Applies only to shell tool calls in Claude Code and Codex, and only when that adapter module is installed; OpenCode and your own terminal are not covered. It reads the command text, so scripts and aliases get past it. Codex needs the hooks feature on (add `hooks = true` under [features] in .codex/config.toml if your version has it off) and the new hook trusted via /hooks.",
+  "required": false,
+  "requires": ["core"],
+  "skillLinkDirs": [],
+  "jsonMerge": [
+    {
+      "file": ".claude/settings.json",
+      "op": "append",
+      "pointer": "/hooks/PreToolUse",
+      "key": "/hooks/0/command",
+      "value": {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$CLAUDE_PROJECT_DIR/.harness/hooks/git-guard.mjs\""
+          }
+        ]
+      },
+      "ifModules": ["claude-code"]
+    },
+    {
+      "file": ".codex/hooks.json",
+      "op": "append",
+      "pointer": "/hooks/PreToolUse",
+      "key": "/hooks/0/command",
+      "value": {
+        "matcher": "Bash|shell|exec_command|unified_exec",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"$(git rev-parse --show-toplevel)/.harness/hooks/git-guard.mjs\"",
+            "timeout": 30,
+            "statusMessage": "Checking git safety"
+          }
+        ]
+      },
+      "ifModules": ["codex"]
+    }
+  ]
+}

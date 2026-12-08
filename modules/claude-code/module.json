@@ -1,0 +1,11 @@
+{
+  "id": "claude-code",
+  "title": "Claude Code adapter",
+  "description": "Imports AGENTS.md from CLAUDE.md and links shared skills into .claude/skills (text only).",
+  "enforcement": ["text-only"],
+  "enforcementNote": "Text only: it makes Claude Code load the instructions and skills. Nothing is blocked or checked.",
+  "required": false,
+  "requires": ["core"],
+  "skillLinkDirs": [".claude/skills"],
+  "jsonMerge": []
+}

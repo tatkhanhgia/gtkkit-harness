@@ -1,0 +1,24 @@
+{
+  "name": "harness-kit",
+  "version": "2.0.0",
+  "description": "Modular agent harness installer: checksum-managed files, marker blocks, skill links and JSON merges with an idempotent install/doctor/update/uninstall CLI.",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "harness-kit": "src/cli.mjs"
+  },
+  "files": [
+    "src/",
+    "modules/"
+  ],
+  "engines": {
+    "node": ">=20.12.0"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs test/payload/*.test.mjs test/integration/*.test.mjs"
+  },
+  "license": "Apache-2.0",
+  "dependencies": {
+    "@clack/prompts": "^1.9.0"
+  }
+}

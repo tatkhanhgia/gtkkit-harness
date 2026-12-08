@@ -1,0 +1,17 @@
+{
+  "id": "drift-lint",
+  "title": "Drift lint",
+  "description": "Adds a lint script when the repo has a package.json.",
+  "enforcement": ["lint", "ci"],
+  "enforcementNote": "Runs only when something runs the script.",
+  "requires": ["runtime-hooks"],
+  "jsonMerge": [
+    {
+      "file": "package.json",
+      "op": "set",
+      "pointer": "/scripts/harness:lint",
+      "value": "sh .harness/hooks/guard.sh",
+      "createFile": false
+    }
+  ]
+}

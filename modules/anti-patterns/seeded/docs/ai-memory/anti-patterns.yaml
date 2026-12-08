@@ -1,0 +1,16 @@
+# Mistakes that reached review and are likely to come back. Rules for adding and
+# retiring entries: ANTI_PATTERNS_RULES.md
+#
+# The reminder reads this file line by line, so keep the shape: two spaces before
+# "- id", four before a field, six before a path, one line per value.
+#
+#   entries:
+#     - id: unchecked-null-from-lookup
+#       title: "A lookup result is used without handling the missing case"
+#       status: candidate
+#       added: 2025-01-31
+#       paths:
+#         - "src/**/repository/**"
+#
+# Replace "[]" with your first entry.
+entries: []
