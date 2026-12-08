@@ -320,14 +320,19 @@ A module with `"index": "gitnexus"` gets a GitNexus index of the project in
 `.gitnexus/`. The kit does not write that directory: after the file actions it
 runs a command fixed in `src/indexer.mjs`, never one read from a module:
 
-- build or refresh: `npx -y gitnexus@1.6.12 analyze . --index-only`, plus
-  `--skip-git` when the project has no `.git`. It runs in the project
-  directory with the user's environment, so `npx` downloads GitNexus from the
-  npm registry and GitNexus writes `.gitnexus/`, `.gitnexus/.gitignore`, a line
-  in `.git/info/exclude` and its entry in `~/.gitnexus/registry.json`
-  (`GITNEXUS_HOME` moves that one).
-- remove: `npx -y gitnexus@1.6.12 remove . --force`, which deletes `.gitnexus/`
-  and the registry entry. The `.git/info/exclude` line stays.
+- build or refresh: `npx -y gitnexus@1.6.12 analyze <project> --index-only`,
+  plus `--skip-git` when the project has no `.git`. `<project>` is the
+  absolute path. `npx` downloads GitNexus from the npm registry and GitNexus
+  writes `.gitnexus/`, `.gitnexus/.gitignore`, a line in `.git/info/exclude` and
+  its entry in `~/.gitnexus/registry.json` (`GITNEXUS_HOME` moves that one).
+- remove: `npx -y gitnexus@1.6.12 remove <project> --force`, which deletes
+  `.gitnexus/` and the registry entry. The `.git/info/exclude` line stays.
+
+`npx` runs with the user's environment from a fresh empty temp directory,
+never from the project: there it would read the project's `.npmrc` and
+`node_modules`, and a cloned repository could choose the code that runs. On
+Windows `npx.cmd` needs `cmd.exe`; a project path containing `"`, `%` or `!`
+fails the run.
 
 Rules:
 
@@ -339,11 +344,13 @@ Rules:
 2. `install` and `add` build a kit-owned index only when
    `.gitnexus/gitnexus.json` is missing; `update` also refreshes one that is
    present. `remove` of the module and `uninstall` run the remove command on a
-   kit-owned index.
+   kit-owned index, and only when `.gitnexus` is a directory: a symlink or
+   file there is kept with a note.
 3. A run that fails (no network, `npx` missing, Node outside
    `^22.18.0 || >=24.11.0`, GitNexus error, no `gitnexus.json` afterwards) does
    not undo the file actions. The command prints `! FAILED`, exits 1, and the
-   record stays, so the next `update` builds the index. An interrupted run is
+   record stays, so the next `update` builds the index. A failed remove also
+   exits 1; the record is already gone, so delete `.gitnexus` by hand. An interrupted run is
    the same. The Node check reads the Node running the kit; `npx` uses the
    `node` on `PATH`.
 4. `--dry-run` prints each run as `> run` and runs nothing. The TUI lists runs

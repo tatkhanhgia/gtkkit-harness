@@ -269,10 +269,13 @@ async function planIndexes(root, manifest, desired, plan, refresh) {
       const def = INDEXERS[tool];
       const prev = old.get(tool);
       const wanted = want.get(tool);
-      const present = (await entryAt(root, def.dir)) !== "missing";
+      const kind = await entryAt(root, def.dir);
+      const present = kind !== "missing";
       if (!wanted) {
         if (prev?.preexisting && present) plan.keptYours.push(def.dir);
-        else if (!prev?.preexisting && present) plan.runs.push({ tool, step: "remove" });
+        else if (kind === "dir") plan.runs.push({ tool, step: "remove" });
+        // A symlink or file there is not the directory the kit had built.
+        else if (present) plan.notices.push(`${def.dir}: not a directory, so not the index the kit built; kept`);
         return;
       }
       const record = { tool, module: wanted.module };
@@ -292,7 +295,7 @@ async function planIndexes(root, manifest, desired, plan, refresh) {
         plan.runs.push({ tool, step: built ? "refresh" : "build" });
         plan.notices.push(
           `${def.name} is third-party software (${def.pkg}, license ${def.license}): npx downloads and runs it ` +
-            "to index this project; a large project takes minutes",
+            `to index this project; a large project takes minutes. It writes ${def.dir}/, ${def.alsoWrites}`,
         );
       }
     });

@@ -1,12 +1,18 @@
 // Code indexes a module asks for with "index": the only commands harness-kit
 // runs. The command lines are fixed here, in the kit, never read from a module.
-// They run after the file actions, in the target directory, with the user's
-// environment, and fetch the pinned package through npx.
+// They run after the file actions with the user's environment and fetch the
+// pinned package through npx, from a fresh empty temp directory with the
+// project's absolute path as argument: run inside the project, npx would honour
+// the project's .npmrc and node_modules, so a cloned repository could pick the
+// code that runs.
 //
 // A failed run never undoes the file actions: the manifest already records that
 // the kit owns the index, so `update` builds it again.
 
 import { spawn } from "node:child_process";
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import process from "node:process";
 import { entryAt } from "./fsafe.mjs";
 
@@ -19,6 +25,8 @@ export const INDEXERS = {
     pkg: "gitnexus@1.6.12",
     node: "^22.18.0 || >=24.11.0",
     license: "PolyForm Noncommercial 1.0.0",
+    // What the tool itself writes besides `dir`, for the install notice.
+    alsoWrites: "adds .gitnexus/ to .git/info/exclude and registers the project in ~/.gitnexus/registry.json",
   },
 };
 
@@ -30,10 +38,11 @@ export function supportsNode(version) {
 
 // GitNexus refuses a folder without .git unless told to index it as a plain folder.
 async function argsFor(root, def, step) {
-  if (step === "remove") return ["-y", def.pkg, "remove", ".", "--force"];
+  const target = path.resolve(root);
+  if (step === "remove") return ["-y", def.pkg, "remove", target, "--force"];
   // --index-only: never write AGENTS.md, CLAUDE.md or skills.
   const plain = (await entryAt(root, ".git")) === "missing";
-  return ["-y", def.pkg, "analyze", ".", "--index-only", ...(plain ? ["--skip-git"] : [])];
+  return ["-y", def.pkg, "analyze", target, "--index-only", ...(plain ? ["--skip-git"] : [])];
 }
 
 export async function describeRun(root, run) {
@@ -41,14 +50,24 @@ export async function describeRun(root, run) {
   return `${run.step} the ${def.name} index (${def.dir}): npx ${(await argsFor(root, def, run.step)).join(" ")}`;
 }
 
-function npx(root, args) {
+// Windows runs npx.cmd through cmd.exe, which expands % and ! even in quotes.
+const WIN_UNSAFE = /["%!\r\n]/;
+
+async function npx(args) {
   const win = process.platform === "win32";
-  return new Promise((resolve) => {
-    // Windows needs a shell for npx.cmd; every argument is a constant above.
-    const child = spawn(win ? "npx.cmd" : "npx", args, { cwd: root, stdio: "inherit", shell: win });
-    child.on("error", (err) => resolve(err.code === "ENOENT" ? "npx not found on PATH" : err.message));
-    child.on("close", (code, signal) => resolve(code === 0 ? null : `exited with ${signal ?? `code ${code}`}`));
-  });
+  if (win && args.some((a) => WIN_UNSAFE.test(a))) return 'the project path contains " % or !, which cmd.exe would expand';
+  const cwd = await mkdtemp(path.join(os.tmpdir(), "harness-kit-npx-"));
+  try {
+    return await new Promise((resolve) => {
+      // Windows needs a shell for npx.cmd; quote every argument for it.
+      const argv = win ? args.map((a) => `"${a}"`) : args;
+      const child = spawn(win ? "npx.cmd" : "npx", argv, { cwd, stdio: "inherit", shell: win });
+      child.on("error", (err) => resolve(err.code === "ENOENT" ? "npx not found on PATH" : err.message));
+      child.on("close", (code, signal) => resolve(code === 0 ? null : `exited with ${signal ?? `code ${code}`}`));
+    });
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
+  }
 }
 
 // null on success, else the reason in words.
@@ -57,7 +76,7 @@ export async function runIndex(root, run) {
   if (run.step !== "remove" && !supportsNode(process.versions.node)) {
     return `${def.name} needs Node ${def.node}; this is Node ${process.versions.node}`;
   }
-  const failed = await npx(root, await argsFor(root, def, run.step));
+  const failed = await npx(await argsFor(root, def, run.step));
   if (failed) return `npx ${def.pkg} ${failed}`;
   if (run.step === "remove") {
     return (await entryAt(root, def.dir)) === "missing" ? null : `${def.dir} is still there — delete it yourself`;

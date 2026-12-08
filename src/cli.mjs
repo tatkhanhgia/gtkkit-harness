@@ -130,7 +130,10 @@ async function finish(root, name, plan, opts, notes = []) {
       continue;
     }
     failed += 1;
-    const retry = r.step === "remove" ? "" : " — the files are installed; to build the index, run update again";
+    const retry =
+      r.step === "remove"
+        ? " — the kit no longer tracks it; delete the index directory yourself"
+        : " — the files are installed; to build the index, run update again once that is fixed";
     console.log(`! FAILED  ${r.step} ${r.tool} index: ${why}${retry}`);
   }
   return failed > 0 ? 1 : 0;
