@@ -15,7 +15,8 @@ const BUILD = (dir) => ["-y", "gitnexus@1.6.12", "analyze", dir, "--index-only"]
 const REMOVE = (dir) => ["-y", "gitnexus@1.6.12", "remove", dir, "--force"];
 const SKILL = ".agents/skills/gitnexus/SKILL.md";
 
-// Runs the CLI on `dir` and returns its result plus the argv of each npx call.
+// Runs the CLI on `dir` and returns its result plus the argv of each npx call
+// and the names of the npm_* variables each call received.
 // npx must never start inside the project: there it would honour the
 // project's .npmrc and node_modules.
 function kit(dir, args, env = {}) {
@@ -27,7 +28,7 @@ function kit(dir, args, env = {}) {
   for (const { cwd } of logged) {
     assert.ok(path.relative(dir, cwd).startsWith(".."), `npx ran inside the project: ${cwd}`);
   }
-  return { ...res, calls: logged.map((c) => c.args) };
+  return { ...res, calls: logged.map((c) => c.args), npm: logged.map((c) => c.npm) };
 }
 
 function ok(dir, args, env) {
@@ -60,6 +61,35 @@ test("install builds the index with the pinned index-only command; update rebuil
   assert.deepEqual(ok(dir, ["add", "gitnexus"]).calls, [BUILD(dir)]);
   assert.deepEqual(ok(dir, ["uninstall"]).calls, [REMOVE(dir)]);
   assert.equal(existsSync(path.join(dir, ".gitnexus")), false);
+});
+
+test("run by `npx --package=<kit> harness-kit`, the index commands get none of that npx's own variables", () => {
+  const dir = box.fixture("nested");
+  mkdirSync(path.join(dir, ".git"));
+  // What `npx --yes --package=<kit tarball> harness-kit ...` hands the kit (npm 11).
+  // Passed on, npm_config_package alone makes the real npx exit 127 with
+  // "gitnexus@1.6.12: command not found".
+  const outer = {
+    npm_config_package: "/elsewhere/harness-kit-2.0.0.tgz",
+    npm_config_call: "harness-kit install",
+    npm_config_local_prefix: dir,
+    npm_command: "exec",
+    npm_lifecycle_event: "npx",
+    npm_lifecycle_script: "harness-kit",
+    npm_package_name: "harness-kit",
+    npm_execpath: "/usr/local/lib/node_modules/npm/bin/npm-cli.js",
+    npm_node_execpath: "/usr/local/bin/node",
+  };
+  const env = { ...outer, npm_config_registry: "https://registry.example.invalid/" };
+
+  const install = ok(dir, ["install", "--modules", "gitnexus"], env);
+  const uninstall = ok(dir, ["uninstall"], env);
+  assert.deepEqual(install.calls, [BUILD(dir)]);
+  assert.deepEqual(uninstall.calls, [REMOVE(dir)]);
+  for (const received of [...install.npm, ...uninstall.npm]) {
+    assert.deepEqual(Object.keys(outer).filter((key) => received.includes(key)), []);
+    assert.ok(received.includes("npm_config_registry"), "the user's own npm settings pass through");
+  }
 });
 
 test("a kit-built index replaced by a symlink is not removed through the link", () => {
