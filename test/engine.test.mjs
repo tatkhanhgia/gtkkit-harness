@@ -304,13 +304,17 @@ test("an I/O failure mid-run leaves no manifest on install and keeps it on unins
     mkdirSync(docs);
     failsWhileReadOnly(docs, "install", "--preset", "minimal");
     assert.equal(exists(dir, ".harness/manifest.json"), false);
-    ok(dir, "install", "--preset", "minimal"); // re-running completes the install
+    const early = ".agents/skills/ai-memory/SKILL.md";
+    assert.ok(exists(dir, early), "the failed run wrote a kit file before the failure");
+    const rerun = ok(dir, "install", "--preset", "minimal"); // re-running completes the install
+    assert.ok(!rerun.stdout.includes("kept as yours"), `the kit's own files are not the project's: ${rerun.out}`);
     clean(dir);
 
     failsWhileReadOnly(path.join(docs, "ai-memory"), "uninstall");
     assert.equal(exists(dir, ".harness/manifest.json"), true);
     ok(dir, "uninstall");
     assert.equal(exists(dir, ".harness"), false);
+    assert.equal(exists(dir, early), false, "uninstall removes what the interrupted run wrote");
   });
 
 test("list shows installed marker, enforcement and description", () => {

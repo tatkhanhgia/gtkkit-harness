@@ -75,9 +75,10 @@ export async function chooseInteractively({ registry, manifest, planFor, suggest
       prompts.outro("Nothing written.");
       return plan;
     }
-    const lines = planSummary(registry, installedIds(manifest), ids, picked, plan.actions);
+    const shown = plan.actions.filter((a) => !a.internal);
+    const lines = planSummary(registry, installedIds(manifest), ids, picked, shown);
     prompts.note([...lines, ...plan.notices.map((n) => `note: ${n}`)].join("\n"), "Plan");
-    if (plan.actions.length > 0 && !yes && !dryRun) {
+    if (shown.length > 0 && !yes && !dryRun) {
       const ok = await prompts.confirm({ message: "Apply these changes?" });
       if (prompts.isCancel(ok) || !ok) return cancelled();
     }

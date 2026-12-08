@@ -151,7 +151,9 @@ are refused by the registry.
 
 - **managed**: kit-owned. `update` rewrites it when missing. Local edits are
   drift: `doctor` reports `FAIL`, `update` and `uninstall` refuse before any
-  write. `uninstall`/`remove` deletes it.
+  write. `uninstall`/`remove` deletes it. Exception: a file that was already in
+  the project with exactly the module's bytes before the kit first wrote that
+  path stays the project's (`preexisting`, see Recovery).
 - **seeded**: written once when absent. Never overwritten, never deleted.
 - **block**: `blocks/<host>` is wrapped in
   `<!-- harness-kit:begin <id> -->` / `<!-- harness-kit:end <id> -->` and
@@ -165,7 +167,8 @@ are refused by the registry.
   `WARN link-unsupported` with the hint "enable Developer Mode,
   `git config core.symlinks true`, re-checkout"; `update` and `uninstall` may
   replace or delete it. Any other non-link at the path is drift. Copy mode is
-  not supported.
+  not supported. A link that was already in the project, pointing at the same
+  target, stays the project's like a managed file does.
 
 ## JSON merge
 
@@ -267,14 +270,42 @@ leave out the listed modules (the module itself and every selected module that
 requires it; a required module is never listed). In the TUI a refused
 selection goes back to the module picker.
 
-If an I/O error happens during execution, recovery relies on write order: the
-manifest is written last on install and removed last on uninstall. A file at a
-managed path whose bytes equal the kit's is adopted, so re-running an
-interrupted install succeeds; a different file is a collision. Blocks stamped
-without a manifest record still refuse; strip them by hand and re-run.
+### Recovery and files the project already had
 
-Trust boundary: the manifest is trusted as far as anyone with write access to
-the repository is. `uninstall` deletes a recorded path only when its sha256
+If an I/O error happens during execution, recovery relies on write order: the
+manifest is written last on install and removed last on uninstall. A run that
+creates files, links or directories first writes their paths to
+`.harness/journal.json` and deletes it after the manifest. The journal is kit
+bookkeeping: it is not listed among the planned actions.
+
+A managed file or link with no manifest record that already holds exactly what
+the module would write is then:
+
+- the kit's, when the journal lists it (an interrupted run created it), so
+  re-running an interrupted install succeeds and `uninstall` later removes it;
+- the project's otherwise: recorded `preexisting`, never rewritten by `update`,
+  never removed by `remove` or `uninstall`. Install prints
+  `note: <path>: already in the project with module <id>'s content — kept as
+  yours; …`, `doctor` prints `WARN kept-yours: <path>`, `remove`/`uninstall`
+  print `kept (yours, was there before the kit): <path>`. When a newer module
+  copy differs, `update` keeps the project's bytes and prints a note; deleting
+  the file and running `update` installs the kit's copy, which is then the
+  kit's.
+
+A different file is a collision. The journal records the manifest it started
+from; once a later run has written a manifest the journal is ignored and
+deleted. An unreadable journal refuses install, add, remove and update with its
+path; `uninstall` deletes it unread. Blocks stamped without a manifest record
+still refuse; strip them by hand and re-run. JSON merges are not journaled:
+values (and a merge target file) an interrupted run wrote are then treated as
+the project's and kept by `uninstall`. Manifests written before
+`preexisting` existed are read unchanged: a file such an install took over is
+the kit's, and `uninstall` removes it. A kit older than `preexisting` ignores
+the field, so running such a kit's `uninstall` removes those files too.
+
+Trust boundary: the manifest and the journal are trusted as far as anyone with
+write access to the repository is; a journal can only make the kit treat a
+file identical to its own as the kit's. `uninstall` deletes a recorded path only when its sha256
 still matches and the path stays inside the repository and outside `.git`.
 
 Known limits: a host file or link directory that is itself a symlink (for
@@ -292,7 +323,8 @@ files named `.gitignore`, so a payload must not ship one.
   "kitVersion": "2.0.0",
   "installedAt": "ISO-8601",
   "modules": [{ "id": "core", "params": {} }, { "id": "claude-code", "params": {} }],
-  "files": [{ "path": "...", "tier": "managed|seeded", "module": "core", "sha256": "..." }],
+  "files": [{ "path": "...", "tier": "managed|seeded", "module": "core", "sha256": "..." },
+            { "path": ".husky/commit-msg", "tier": "managed", "module": "commitlint", "sha256": "...", "preexisting": true }],
   "hosts": [{ "path": "AGENTS.md", "module": "core", "blockSha256": "...", "separator": "\n\n", "existed": false }],
   "links": [{ "path": ".claude/skills/ai-memory", "target": "../../.agents/skills/ai-memory", "module": "claude-code" }],
   "merges": [{ "file": "package.json", "module": "drift-lint", "op": "set", "pointer": "/scripts/harness:lint",
@@ -304,7 +336,9 @@ files named `.gitignore`, so a payload must not ship one.
 
 `params` holds the values of the module's parameters (`{}` when it has none).
 `createdDirs` lists directories the kit created; each is removed when empty
-after a removal.
+after a removal. `preexisting: true` (managed files and links only, absent
+otherwise) marks a path the project had before the kit; its `sha256` is the
+module's copy, not checked for drift.
 Optional additive fields do not bump `schemaVersion`. A schema-1 manifest
 (harness-kit 0.1.x) is refused with a message telling the user to run
 `uninstall` with 0.1.x first.

@@ -10,7 +10,12 @@ async function apply(root, a) {
   if (a.type === "write") {
     await kindOf(root, a.path); // refuses a symlink that appeared after planning
     await mkdir(path.dirname(abs), { recursive: true });
-    await writeFile(abs, a.content);
+    if (a.atomic) {
+      // A crash leaves the old file or the whole new one, never a torn one.
+      const tmp = `${abs}.harness-kit-tmp`;
+      await writeFile(tmp, a.content);
+      await rename(tmp, abs);
+    } else await writeFile(abs, a.content);
   } else if (a.type === "link") {
     await mkdir(path.dirname(abs), { recursive: true });
     if (a.replace) {
@@ -40,7 +45,7 @@ export async function execute(root, actions) {
       if (err instanceof KitError) throw err;
       throw new KitError(`${a.type} ${a.path} failed (${err.code ?? err.message}) after ${done} action(s)`);
     }
-    done += 1;
+    if (!a.internal) done += 1; // kit bookkeeping is not counted
   }
   return done;
 }

@@ -4,7 +4,7 @@
 import { SEPARATORS } from "./blocks.mjs";
 import { KitError } from "./errors.mjs";
 import { isSafeRel, kindOf, readBytes } from "./fsafe.mjs";
-import { ID_RE, MANIFEST_REL, isOpPointer, linkTarget } from "./registry.mjs";
+import { ID_RE, MANIFEST_REL, RESERVED, isOpPointer, linkTarget } from "./registry.mjs";
 
 export const SCHEMA_VERSION = 2;
 const HEX64 = /^[0-9a-f]{64}$/;
@@ -40,7 +40,10 @@ function validate(m) {
   const need = (ok, where, what) => {
     if (!ok) fail(`${where}: bad ${what}`);
   };
-  const target = (p, where) => need(isSafeRel(p) && p !== MANIFEST_REL, where, "path");
+  const target = (p, where) => need(isSafeRel(p) && !RESERVED.includes(p), where, "path");
+  // Optional additive flag: the file or link was in the project before the kit
+  // wrote it; the kit never rewrites or removes it.
+  const yours = (e, at) => need(e.preexisting === undefined || e.preexisting === true, at, "preexisting");
 
   each("modules", (e) => e.id, (e, at) => {
     need(text(e.id) && ID_RE.test(e.id), at, "id");
@@ -53,6 +56,8 @@ function validate(m) {
     need(e.tier === "managed" || e.tier === "seeded", at, "tier");
     need(text(e.module), at, "module");
     need(hex(e.sha256), at, "sha256");
+    yours(e, at);
+    need(e.preexisting === undefined || e.tier === "managed", at, "preexisting");
   });
   each("hosts", (e) => [e.path, e.module], (e, at) => {
     target(e.path, at);
@@ -65,6 +70,7 @@ function validate(m) {
     target(e.path, at);
     need(text(e.module), at, "module");
     need(e.target === linkTarget(e.path), at, "target");
+    yours(e, at);
   });
   each("merges", (e) => [e.file, e.op, e.pointer, e.keySha256], (e, at) => {
     target(e.file, at);
