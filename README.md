@@ -20,7 +20,27 @@ Mũi tên lên/xuống để di chuyển, phím cách để chọn, Enter để 
 `node src/cli.mjs doctor --dir .tmp-smoke/demo`. `.tmp-smoke/` đã nằm trong
 `.gitignore`.
 
-## Cài vào dự án thật
+## Cài thẳng từ GitHub (một lệnh)
+
+Chạy trong thư mục gốc của dự án; không cần clone kit hay thêm gì vào `package.json`:
+
+```bash
+npx --yes --package=git+https://github.com/giatk-organization/gtkkit-harness.git harness-kit install
+```
+
+Cần sẵn:
+
+- quyền đọc repo private `giatk-organization/gtkkit-harness`. npm tải kit bằng git
+  với thông tin đăng nhập git của bạn, nên lệnh
+  `git ls-remote https://github.com/giatk-organization/gtkkit-harness.git` chạy được
+  là đủ;
+- Node ≥ 20.12 (`node --version`);
+- git trong `PATH`.
+
+`--yes` chỉ để npx khỏi hỏi trước khi tải kit; `install` vẫn mở TUI. Thay `install`
+bằng `doctor`, `update`, `uninstall`… để chạy lệnh khác (bảng "Lệnh" bên dưới).
+
+## Cài vào dự án thật (từ file gói)
 
 ```bash
 npm pack                                   # tạo harness-kit-2.0.0.tgz
@@ -42,6 +62,9 @@ npx harness-kit install --modules archunit-java --param archunit-java.rootPackag
 Module có tham số (hiện chỉ `archunit-java.rootPackage`) hỏi giá trị trong TUI, hoặc
 nhận qua `--param <module>.<tên>=<giá trị>` hay `"params"` trong file `--config`.
 Giá trị được ghi vào manifest; muốn đổi thì sửa file seeded hoặc gỡ rồi thêm lại module.
+`archunit-java.rootPackage` được đoán từ `src/main/java` (đi xuống khi thư mục chỉ có
+một thư mục con và không có file `.java`) rồi điền sẵn trong TUI; cài in
+`note: archunit-java.rootPackage = "…", found in src/main/java`. `--param` vẫn thắng.
 
 ## Module
 
@@ -108,6 +131,13 @@ Tuỳ chọn: `--dir <path>`, `--dry-run` (in kế hoạch, không ghi), `--yes`
   đúng từng byte. Nếu không ghép được mà giữ nguyên byte, kit viết lại cả file (thụt
   lề cũ, nhưng mảng một dòng bị xuống dòng). File có comment (JSONC), BOM hay khoá
   trùng bị từ chối, không sửa.
+- **Kit không bao giờ đè thứ bạn đã có.** Một khoá JSON đang giữ giá trị khác, hay một
+  file khác nội dung nằm đúng chỗ kit cần ghi: lệnh dừng trước khi ghi byte nào và
+  liệt kê hết từng chỗ — đường dẫn (`package.json › scripts › prepare`), giá trị đang
+  có, giá trị module cần, cách xử lý (tự sửa hoặc chuyển file đi, hoặc bỏ chọn các
+  module được nêu). Trong TUI, chọn "Yes" để quay lại màn chọn module. Riêng phiên bản
+  `husky`/`commitlint` đã có trong `devDependencies` thì kit giữ nguyên, chỉ in
+  `note: kept …`.
 - Manifest ở `.harness/manifest.json` (checksum sha256 từng file).
 
 Giới hạn đã biết:

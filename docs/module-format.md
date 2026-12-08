@@ -68,10 +68,18 @@ to check:
 - `name` matches `^[a-zA-Z][a-zA-Z0-9]{0,39}$`, unique in the module.
   `prompt` is one line. `pattern` is required and anchored; a value that does
   not match is a usage error (exit 2). `default` is optional and must match.
+  `suggest` is optional and names a guess the installer reads from the
+  repository; the only one is `java-root-package`: from `src/main/java`, the
+  directories that each hold one directory and no `.java` file
+  (`src/main/java/com/acme/shop/{api,domain}` gives `com.acme.shop`; a class
+  directly in `src/main/java` is in no package and is ignored). A guess that
+  does not match `pattern` is not used. Install prints
+  `note: <module>.<name> = "<value>", found in src/main/java` when it uses one.
 - Values come from, highest first: `--param <module>.<name>=<value>`
   (repeatable), `--config` `{"modules": [...], "params": {"<module>": {"<name>": "<value>"}}}`,
   the TUI (a text prompt per param of each newly selected module, prefilled
-  with the default), the value recorded in the manifest, the default. A
+  with the guess or the default), the value recorded in the manifest, the
+  guess, the default. A
   module being installed with a param that has no value from any source is a
   usage error. A `--param` for a module that is not selected is a usage
   error.
@@ -178,6 +186,7 @@ Merge ops edit JSON files the user may own (`.claude/settings.json`,
 | `pointer` | RFC 6901 pointer with no numeric or `-` segment. For `set`, the key to set. For `append`, the array. |
 | `key` | `append` only, required. Pointer relative to the element whose value identifies the element. `""` = the whole element (plain string arrays such as `opencode.json` `skills`). |
 | `value` | Any JSON value. |
+| `onConflict` | `set` only. `refuse` (default) or `keep`: when the key already holds a different value, leave it, record it `released` and print a note instead of refusing. For values a project often pins itself, such as a dependency version range. |
 | `createFile` | Default `true`. `false` = skip the op when the file is absent (do not create `package.json` in a non-Node repo). |
 | `ifModules` | Optional. Op applies only while every listed module is installed. |
 
@@ -192,12 +201,15 @@ Ownership contract:
    `set` identity or the same `append` identity; the registry refuses.
 2. `set` on a key with no manifest record: absent -> write it and own it;
    present and deep-equal -> record `preexisting`, never removed; present and
-   different -> conflict, refuse before any write.
+   different -> conflict, refuse before any write; with `onConflict: "keep"`,
+   record `preexisting` and `released` instead, leave the value and print
+   `note: kept <file> › <key path> = <value>`.
 3. `append`: no element with the same key -> push to the end and own it. An
    element deep-equal to the value -> own one such element (if the kit did
    not write it, record `preexisting`); deep-equal copies are a multiset and the
    kit removes at most one. An element with the same key but a different value
-   -> `merge-drift`: `doctor` FAIL, `update`/`remove`/`uninstall` refuse before
+   -> refuse before any write when the kit has no record of it; when the kit
+   owns it, `merge-drift`: `doctor` FAIL, `update`/`remove`/`uninstall` refuse before
    any write. Exception: a `preexisting` element belongs to the user, so a later
    edit to it is `WARN merge-released` (rule 8), never merge-drift.
 4. Missing parent objects/arrays are created and recorded per file (see
@@ -244,8 +256,16 @@ writing zero bytes, on any of:
   a symlink only for link-tier paths);
 - managed or host-block drift, malformed or duplicate `begin/end <id>` markers,
   markers with no manifest record;
-- any merge refusal from rule 3 or 6, or a `set` conflict;
+- any merge refusal from rule 3 or 6, or a `set` conflict without
+  `onConflict: "keep"`;
 - a link-path collision (preflight for links above).
+
+Every refusal is listed, not only the first. Each one names the path
+(`package.json › devDependencies › husky`), the value found and the value the
+module needs, and what to do: change the value or move the file aside, or
+leave out the listed modules (the module itself and every selected module that
+requires it; a required module is never listed). In the TUI a refused
+selection goes back to the module picker.
 
 If an I/O error happens during execution, recovery relies on write order: the
 manifest is written last on install and removed last on uninstall. A file at a
