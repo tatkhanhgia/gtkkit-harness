@@ -33,12 +33,13 @@ export function sandbox(label) {
 export const FAKE_NPX = path.join(PKG_ROOT, "test", "fixtures", "fake-npx");
 
 // modules: null runs the CLI with its default modules directory.
-export function cli(args, { modules = FIXTURES, bin = CLI, env: extra = {} } = {}) {
+// searchPath: the CLI's whole PATH.
+export function cli(args, { modules = FIXTURES, bin = CLI, env: extra = {}, searchPath } = {}) {
   const env = {
     ...process.env,
     ...extra,
     HARNESS_KIT_MODULES_DIR: modules ?? "",
-    PATH: `${FAKE_NPX}${path.delimiter}${process.env.PATH}`,
+    PATH: searchPath ?? `${FAKE_NPX}${path.delimiter}${process.env.PATH}`,
   };
   const res = spawnSync(process.execPath, [bin, ...args], { encoding: "utf8", env });
   return { status: res.status, stdout: res.stdout, stderr: res.stderr, out: res.stdout + res.stderr };

@@ -5,7 +5,7 @@
   "type": "module",
   "private": true,
   "bin": {
-    "harness-kit": "src/cli.mjs"
+    "harness-kit": "src/bin.cjs"
   },
   "files": [
     "src/",

@@ -360,7 +360,9 @@ Rules:
    `node` on `PATH`.
 4. `--dry-run` prints each run as `> run` and runs nothing. The TUI lists runs
    in the plan and asks before running one. Every build or refresh prints that
-   GitNexus is third-party, its package and its license.
+   GitNexus is third-party, its package and its license. A planned run this
+   machine cannot do (Node outside the range, no `npx` on `PATH`) is also a
+   note in the plan, with the fix; the plan is not refused.
 5. `doctor` reads only: `ok GitNexus index built` or
    `WARN index-missing: .gitnexus`. It does not judge freshness; nothing
    refreshes the index on commit.
