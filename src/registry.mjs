@@ -10,6 +10,11 @@ import { getAt, hashValue, keyHash, pointerSegments } from "./jsonmerge.mjs";
 import { GUESSES } from "./suggest.mjs";
 
 export const MANIFEST_REL = ".harness/manifest.json";
+// Paths an unfinished run created; exists only while a run is in progress or
+// was interrupted (see planner.mjs).
+export const JOURNAL_REL = ".harness/journal.json";
+// Kit state files: no module may write them.
+export const RESERVED = [MANIFEST_REL, JOURNAL_REL];
 export const SKILLS_DIR = ".agents/skills";
 export const ID_RE = /^[a-z][a-z0-9-]{1,39}$/;
 const ENFORCEMENT = ["text-only", "hook", "lint", "ci", "test"];
@@ -77,7 +82,7 @@ function normalizeOp(raw, where) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) fail(`${where}: expected an object`);
   for (const k of Object.keys(raw)) if (!OP_FIELDS.includes(k)) fail(`${where}: unknown field "${k}"`);
   const { file, op, pointer, key, value, createFile = true, ifModules = [], onConflict = "refuse" } = raw;
-  if (!isSafeRel(file) || file === MANIFEST_REL) fail(`${where}: unsafe "file"`);
+  if (!isSafeRel(file) || RESERVED.includes(file)) fail(`${where}: unsafe "file"`);
   if (op !== "set" && op !== "append") fail(`${where}: "op" must be "set" or "append"`);
   if (!isOpPointer(pointer)) fail(`${where}: "pointer" must be an RFC 6901 pointer with no numeric or "-" segment`);
   if (!Object.hasOwn(raw, "value")) fail(`${where}: "value" is required`);
@@ -221,7 +226,7 @@ function checkOwnership(modules) {
   const identities = new Map();
   for (const m of modules.values()) {
     for (const p of [...m.managed.keys(), ...m.seeded.keys()]) {
-      if (p === MANIFEST_REL) fail(`${m.id}: ${MANIFEST_REL} is reserved`);
+      if (RESERVED.includes(p)) fail(`${m.id}: ${p} is reserved`);
       claim(files, p, m.id, "target path");
     }
     for (const s of m.skills) claim(skills, s, m.id, "skill");
@@ -240,7 +245,7 @@ function checkOwnership(modules) {
   const targets = [...files.keys(), ...blockHosts, ...mergeFiles];
   const seen = new Set();
   for (const p of targets) {
-    if (seen.has(p) || p === MANIFEST_REL) fail(`duplicate target path: ${p} (file, block host and merge file must differ)`);
+    if (seen.has(p) || RESERVED.includes(p)) fail(`duplicate target path: ${p} (file, block host and merge file must differ)`);
     seen.add(p);
   }
   for (const p of targets) {

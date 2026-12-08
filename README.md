@@ -120,6 +120,11 @@ Tuỳ chọn: `--dir <path>`, `--dry-run` (in kế hoạch, không ghi), `--yes`
   chép ra chỗ khác, hoặc trả file về nguyên trạng.
 - **File seeded** (bạn sở hữu): ghi một lần lúc cài, không bao giờ ghi đè hay xoá —
   ví dụ `docs/ai-memory/PROJECT.md`, `CONVENTIONS.md`, `TECH_DEBT.md`.
+- **File hay link bạn đã có sẵn, giống hệt bản của kit** (ví dụ `.husky/commit-msg`):
+  vẫn là của bạn. Kit ghi nhận nhưng không ghi đè, không xoá — kể cả khi `update`,
+  `remove`, `uninstall`. Lúc cài in `note: <đường dẫn>: already in the project … kept
+  as yours`; `doctor` in `WARN kept-yours: <đường dẫn>`. Bản cài từ kit cũ hơn đã
+  nhận những file này là của kit thì vẫn như cũ: `uninstall` xoá chúng.
 - **Khối marker** trong `AGENTS.md`/`CLAUDE.md`: nằm giữa
   `<!-- harness-kit:begin <id> -->` và `<!-- harness-kit:end <id> -->`; phần còn lại
   của file là của bạn.

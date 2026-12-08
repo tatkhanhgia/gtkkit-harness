@@ -8,7 +8,16 @@ import { describeEntry, parseStrict, recordState } from "./jsonmerge.mjs";
 import { SKILLS_DIR } from "./registry.mjs";
 import path from "node:path";
 
+const YOURS = "was in the project before the kit; the kit does not change or remove it";
+
+// A file or link recorded `preexisting` is the project's: reported, never drift.
+async function checkYours(root, rel, warn) {
+  if ((await entryAt(root, rel)) === "missing") warn(`kept-yours: ${rel} — gone; run update to install the kit's copy`);
+  else warn(`kept-yours: ${rel} — ${YOURS}`);
+}
+
 async function checkFile(root, f, fail, warn) {
+  if (f.preexisting) return checkYours(root, f.path, warn);
   const kind = await kindOf(root, f.path);
   if (kind === "missing") {
     if (f.tier === "seeded") warn(`seeded-missing: ${f.path} — run update to re-seed`);
@@ -38,6 +47,7 @@ async function checkHost(root, host, records, fail) {
 }
 
 async function checkLink(root, l, fail, warn) {
+  if (l.preexisting) return checkYours(root, l.path, warn);
   const entry = await linkEntry(root, l.path);
   if (entry.kind === "missing") {
     fail(`link-missing: ${l.path} — run update to restore`);

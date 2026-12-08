@@ -101,12 +101,14 @@ async function finish(root, name, plan, opts, notes = []) {
     console.log(out.join("\n"));
     return 1;
   }
-  if (plan.actions.length === 0) out.push("  (no actions — already in the desired state)");
-  else out.push(...plan.actions.map(describe));
+  const shown = plan.actions.filter((a) => !a.internal);
+  if (shown.length === 0) out.push("  (no actions — already in the desired state)");
+  else out.push(...shown.map(describe));
   if (plan.keptSeeded?.length) out.push(`  kept (user-owned, never removed): ${plan.keptSeeded.join(", ")}`);
+  if (plan.keptYours?.length) out.push(`  kept (yours, was there before the kit): ${plan.keptYours.join(", ")}`);
   for (const n of plan.notices ?? []) out.push(`  note: ${n}`);
   if (opts.dryRun) {
-    out.push(`dry-run: ${plan.actions.length} action(s) planned, nothing written.`);
+    out.push(`dry-run: ${shown.length} action(s) planned, nothing written.`);
     console.log(out.join("\n"));
     return 0;
   }

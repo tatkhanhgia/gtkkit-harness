@@ -3,19 +3,56 @@
 // refusal is collected before anything is written; the caller writes nothing if
 // there is even one. Action order: links removed before their skill dirs,
 // manifest written (or removed) last.
+//
+// Ownership of a file or link the manifest does not record yet: the kit owns it
+// only if it created the path. A run that creates paths first writes them to a
+// journal (JOURNAL_REL) and deletes the journal after the manifest. A re-run
+// after a crash finds the journal and takes those paths back; any other file or
+// link already in place with the kit's exact content is the project's own and is
+// recorded `preexisting`: never rewritten, never removed.
 
 import { readdir } from "node:fs/promises";
 import { parseBlocks, renderBlock, replaceBlock, stripBlock } from "./blocks.mjs";
 import { KitError } from "./errors.mjs";
-import { ancestors, decodeUtf8, entryAt, kindOf, linkEntry, readBytes, resolveInside, sha256 } from "./fsafe.mjs";
+import {
+  ancestors, decodeUtf8, entryAt, isSafeRel, kindOf, linkEntry, readBytes, resolveInside, sha256,
+} from "./fsafe.mjs";
 import { canonical, mergeDocument, orLeaveOut, parseStrict, serialize } from "./jsonmerge.mjs";
 import { SCHEMA_VERSION } from "./manifest.mjs";
-import { MANIFEST_REL } from "./registry.mjs";
+import { JOURNAL_REL, MANIFEST_REL, RESERVED } from "./registry.mjs";
 
 const drift = (where, detail) =>
   new KitError(`managed drift: ${where} — ${detail}; restore it before changing the installation`);
 
 const union = (...lists) => [...new Set(lists.flatMap((l) => [...l]))].sort();
+
+const YOURS = "kept as yours; update, remove and uninstall leave it";
+
+// {exists, paths}. `base` ties the journal to the manifest its run started from:
+// once that run has written its manifest the journal is stale and ignored.
+async function readJournal(root, base) {
+  const kind = await kindOf(root, JOURNAL_REL);
+  if (kind === "missing") return { exists: false, paths: new Set(), dirs: [] };
+  const bad = (why) =>
+    new KitError(
+      `${JOURNAL_REL}: ${why} — it lists files an interrupted harness-kit run created; ` +
+        "delete it and re-run (files it listed that match the kit are then kept as yours)",
+    );
+  if (kind !== "file") throw bad(`not a regular file (${kind})`);
+  let doc;
+  try {
+    doc = JSON.parse((await readBytes(root, JOURNAL_REL)).toString("utf8"));
+  } catch {
+    throw bad("not valid JSON");
+  }
+  const { created, createdDirs } = doc ?? {};
+  const okBase = doc?.manifestSha256 === null || /^[0-9a-f]{64}$/.test(doc?.manifestSha256 ?? "");
+  const okPaths = Array.isArray(created) && created.every((p) => isSafeRel(p) && !RESERVED.includes(p));
+  const okDirs = Array.isArray(createdDirs) && createdDirs.every(isSafeRel);
+  if (!okBase || !okPaths || !okDirs) throw bad("not a journal");
+  const current = doc.manifestSha256 === base;
+  return { exists: true, paths: new Set(current ? created : []), dirs: current ? createdDirs : [] };
+}
 
 async function planFiles(root, manifest, desired, plan) {
   const old = new Map((manifest?.files ?? []).map((f) => [f.path, f]));
@@ -29,25 +66,48 @@ async function planFiles(root, manifest, desired, plan) {
         if ((await entryAt(root, rel)) !== "missing") plan.keptSeeded.push(rel);
         return;
       }
+      if (prev?.preexisting && !managed && !seeded) {
+        if ((await entryAt(root, rel)) !== "missing") plan.keptYours.push(rel);
+        return;
+      }
       const kind = await kindOf(root, rel);
       if (kind !== "missing" && kind !== "file") throw drift(rel, `not a regular file (${kind})`);
       const current = kind === "file" ? sha256(await readBytes(root, rel)) : null;
       // Bytes equal to what the kit would write now are not drift (re-run after
       // an interrupted write).
-      if (prev?.tier === "managed" && current !== null && current !== prev.sha256 && current !== managed?.sha) {
+      const owned = prev?.tier === "managed" && !prev.preexisting;
+      if (owned && current !== null && current !== prev.sha256 && current !== managed?.sha) {
         throw drift(rel, "checksum mismatch (edited locally)");
       }
       if (managed) {
+        const record = { path: rel, tier: "managed", module: managed.module, sha256: managed.sha };
+        if (prev?.preexisting && current !== null) {
+          if (current !== managed.sha) {
+            plan.notices.push(
+              `${rel}: yours, kept — module ${managed.module}'s copy differs; ` +
+                "to take the kit's copy, delete yours and run update",
+            );
+          }
+          plan.next.files.push({ ...record, preexisting: true });
+          return;
+        }
         if (current !== null && current !== managed.sha && prev?.tier !== "managed") {
+          const hint = plan.journal.has(rel) ? " (an interrupted run created it: delete it and re-run)" : "";
           throw new KitError(
-            `${rel}: already exists with different content, module ${managed.module} installs its own — ` +
+            `${rel}: already exists with different content${hint}, module ${managed.module} installs its own — ` +
               `move yours aside${orLeaveOut(managed.leaveOut)}`,
           );
         }
+        if (!prev && current !== null && !plan.journal.has(rel)) {
+          plan.notices.push(`${rel}: already in the project with module ${managed.module}'s content — ${YOURS}`);
+          plan.next.files.push({ ...record, preexisting: true });
+          return;
+        }
+        if (current === null) plan.created.push(rel);
         if (current !== managed.sha) {
           plan.write(rel, managed.content, prev ? "managed refresh" : "managed");
         }
-        plan.next.files.push({ path: rel, tier: "managed", module: managed.module, sha256: managed.sha });
+        plan.next.files.push(record);
       } else if (seeded) {
         if (current === null) plan.write(rel, seeded.content, "seed (created once)");
         const sum = prev?.tier === "seeded" ? prev.sha256 : seeded.sha;
@@ -126,21 +186,38 @@ async function planLinks(root, manifest, desired, plan) {
       const want = desired.links.get(rel);
       const entry = await linkEntry(root, rel);
       const points = (target) => entry.kind === "symlink" && entry.target === target;
+      if (prev?.preexisting && entry.kind !== "missing") {
+        if (!want) plan.keptYours.push(rel);
+        else {
+          if (!points(want.target)) {
+            plan.notices.push(`${rel}: yours, kept — module ${want.module} links ${want.target} here`);
+          }
+          plan.next.links.push({ path: rel, target: want.target, module: want.module, preexisting: true });
+        }
+        return;
+      }
       // A text file holding the recorded target = checkout without symlink support.
       const unsupported = Boolean(prev) && entry.kind === "file" && entry.text === prev.target;
       if (prev && entry.kind !== "missing" && !points(prev.target) && !points(want?.target) && !unsupported) {
         throw drift(rel, entry.kind === "symlink" ? `link points to ${entry.target}` : `not a link (${entry.kind})`);
       }
       if (want) {
-        if (entry.kind === "missing") plan.link(rel, want.target, false);
-        else if (unsupported) plan.link(rel, want.target, true);
+        const record = { path: rel, target: want.target, module: want.module };
+        if (entry.kind === "missing") {
+          plan.created.push(rel);
+          plan.link(rel, want.target, false);
+        } else if (unsupported) plan.link(rel, want.target, true);
         else if (!points(want.target)) {
           throw new KitError(
             `${rel}: ${occupant(entry)} is already at this skill link path, module ${want.module} links a skill here — ` +
               `move it aside${orLeaveOut(want.leaveOut)}`,
           );
+        } else if (!prev && !plan.journal.has(rel)) {
+          plan.notices.push(`${rel}: already in the project as module ${want.module}'s skill link — ${YOURS}`);
+          plan.next.links.push({ ...record, preexisting: true });
+          return;
         }
-        plan.next.links.push({ path: rel, target: want.target, module: want.module });
+        plan.next.links.push(record);
       } else if (entry.kind !== "missing") {
         plan.remove("unlink", rel, "skill link");
       }
@@ -182,7 +259,9 @@ async function planMergeFile(root, file, manifest, desired, plan) {
 async function planDirs(root, createdDirs, plan) {
   const removed = new Set(plan.removals.map((a) => a.path));
   if (plan.removeManifest) removed.add(MANIFEST_REL);
+  if (plan.clearJournal) removed.add(JOURNAL_REL);
   const incoming = [...plan.writes, ...plan.links].map((a) => a.path);
+  if (!plan.removeManifest) incoming.push(MANIFEST_REL);
   const candidates = [...createdDirs]
     .filter((dir) => [...removed].some((p) => p.startsWith(`${dir}/`)))
     .sort((a, b) => b.split("/").length - a.split("/").length || (a < b ? -1 : 1));
@@ -208,6 +287,11 @@ export async function planReconcile(root, manifest, desired, kitVersion) {
     writes: [],
     links: [],
     keptSeeded: [],
+    keptYours: [],
+    created: [],
+    journal: new Set(),
+    journalDirs: [],
+    clearJournal: false,
     removeManifest: Boolean(manifest) && desired.ids.length === 0,
     next: { files: [], hosts: [], links: [], merges: [], mergeFiles: [] },
     write(path, content, note) {
@@ -229,6 +313,19 @@ export async function planReconcile(root, manifest, desired, kitVersion) {
     },
   };
 
+  const base = manifest ? sha256(canonical(manifest)) : null;
+  await plan.attempt(async () => {
+    if (desired.ids.length > 0) {
+      const journal = await readJournal(root, base);
+      plan.journal = journal.paths;
+      plan.journalDirs = journal.dirs;
+      plan.clearJournal = journal.exists;
+    } else {
+      // Uninstall creates nothing, so a leftover journal is deleted unread.
+      plan.clearJournal = (await entryAt(root, JOURNAL_REL)) === "file";
+    }
+  });
+
   await planFiles(root, manifest, desired, plan);
   const oldHosts = manifest?.hosts ?? [];
   for (const host of union(oldHosts.map((h) => h.path), desired.blocks.keys())) {
@@ -241,12 +338,17 @@ export async function planReconcile(root, manifest, desired, kitVersion) {
     await plan.attempt(() => planMergeFile(root, file, manifest, desired, plan));
   }
 
-  const createdDirs = new Set(manifest?.createdDirs ?? []);
+  // Directories an interrupted run created count as created by the kit.
+  const createdDirs = new Set([...(manifest?.createdDirs ?? []), ...plan.journalDirs]);
+  const newDirs = [];
   const targets = [...plan.writes, ...plan.links].map((a) => a.path);
   if (desired.ids.length > 0) targets.push(MANIFEST_REL);
   for (const dir of new Set(targets.flatMap(ancestors))) {
     await plan.attempt(async () => {
-      if ((await entryAt(root, dir)) === "missing") createdDirs.add(dir);
+      if ((await entryAt(root, dir)) === "missing") {
+        createdDirs.add(dir);
+        newDirs.push(dir);
+      }
     });
   }
   const rmdirs = await planDirs(root, createdDirs, plan);
@@ -269,18 +371,36 @@ export async function planReconcile(root, manifest, desired, kitVersion) {
       manifestActions.push({ type: "write", path: MANIFEST_REL, content, note: "manifest" });
     }
   }
+  // The journal is kit bookkeeping, not a change to the project: `internal`
+  // actions run but are not listed or counted.
+  const journalActions = { before: [], after: [] };
+  const fresh = [...plan.created.filter((p) => !plan.journal.has(p)), ...newDirs];
+  if (desired.ids.length > 0 && fresh.length > 0) {
+    const doc = {
+      manifestSha256: base,
+      created: union(plan.journal, plan.created),
+      createdDirs: union(plan.journalDirs, newDirs),
+    };
+    const content = `${JSON.stringify(doc, null, 2)}\n`;
+    journalActions.before.push({ type: "write", path: JOURNAL_REL, content, note: "journal", internal: true, atomic: true });
+    plan.clearJournal = true;
+  }
+  if (plan.clearJournal) journalActions.after.push({ type: "delete", path: JOURNAL_REL, note: "journal", internal: true });
   // Only the kit directory can be emptied by removing the manifest itself.
   const last = rmdirs.filter((a) => MANIFEST_REL.startsWith(`${a.path}/`));
   return {
     refusals: plan.refusals,
     notices: plan.notices,
     keptSeeded: plan.keptSeeded,
+    keptYours: plan.keptYours,
     actions: [
+      ...journalActions.before,
       ...plan.removals,
       ...plan.writes,
       ...plan.links,
       ...rmdirs.filter((a) => !last.includes(a)),
       ...manifestActions,
+      ...journalActions.after,
       ...last,
     ].sort((a, b) => Number(b.type === "unlink") - Number(a.type === "unlink")),
   };

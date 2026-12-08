@@ -3,10 +3,10 @@
 
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { chmodSync, cpSync, existsSync, readFileSync, readlinkSync, rmSync, symlinkSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readlinkSync, rmSync, symlinkSync } from "node:fs";
 import path from "node:path";
 import {
-  ALL, CLI, FIXTURES, PKG_ROOT, VERSION, assertUnchanged, cli, install, ok, readJson, readTxt, refuses,
+  ALL, CLI, FIXTURES, PKG_ROOT, VERSION, assertUnchanged, cli, copyModules, install, ok, readJson, readTxt, refuses,
   run, sandbox, sha, snapshot, writeTxt,
 } from "./helpers.mjs";
 
@@ -179,11 +179,37 @@ test("collision: occupied managed path, occupied skill link path or foreign mark
     writeTxt(dir, rel, content);
     refuses(dir, ["install", "--preset", "recommended"], message);
   }
-  // Identical bytes are not a collision: this is how a re-run recovers.
-  const same = fixture("collision-identical");
-  writeTxt(same, README, readTxt(FIXTURES, `core/managed/${README}`));
-  install(same);
-  assert.equal(readJson(same, ".harness/manifest.json").files.find((f) => f.path === README).tier, "managed");
+});
+
+test("a file or skill link the project had, identical to the kit's, is never rewritten or removed", () => {
+  const dir = fixture("preexisting-identical");
+  const LINK = ".claude/skills/ai-memory";
+  const TARGET = "../../.agents/skills/ai-memory";
+  const mine = readTxt(FIXTURES, `core/managed/${README}`);
+  writeTxt(dir, README, mine);
+  mkdirSync(path.join(dir, ".claude/skills"), { recursive: true });
+  symlinkSync(TARGET, path.join(dir, LINK));
+  const installed = install(dir);
+
+  const kit = copyModules(path.join(box.root, "preexisting-kit"));
+  writeTxt(kit, `core/managed/${README}`, "a newer kit readme\n");
+  const updated = cli(["update", "--dir", dir], { modules: kit });
+  assert.equal(updated.status, 0, updated.out);
+  assert.equal(readTxt(dir, README), mine, "update must not rewrite the project's own file");
+
+  const removed = ok(dir, "remove", "claude-code");
+  assert.equal(readlinkSync(path.join(dir, LINK)), TARGET, "remove must not unlink the project's own link");
+  const doctor = ok(dir, "doctor");
+  const gone = ok(dir, "uninstall");
+  assert.equal(readTxt(dir, README), mine, "uninstall must not delete the project's own file");
+  assert.equal(existsSync(path.join(dir, ".harness")), false);
+
+  assert.ok(installed.stdout.includes(`note: ${README}: already in the project with module core's content`), installed.out);
+  assert.ok(installed.stdout.includes(`note: ${LINK}: already in the project as module claude-code's`), installed.out);
+  assert.ok(updated.stdout.includes(`note: ${README}: yours, kept — module core's copy differs`), updated.out);
+  assert.ok(removed.stdout.includes(`kept (yours, was there before the kit): ${LINK}`), removed.out);
+  assert.ok(doctor.stdout.includes(`WARN  kept-yours: ${README} — was in the project before the kit`), doctor.out);
+  assert.ok(gone.stdout.includes(`kept (yours, was there before the kit): ${README}`), gone.out);
 });
 
 test("symlink host file refuses install with zero mutation", () => {
