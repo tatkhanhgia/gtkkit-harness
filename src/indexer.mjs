@@ -16,6 +16,7 @@ import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { entryAt } from "./fsafe.mjs";
+import { NODE_FIX, onPath } from "./prereq.mjs";
 
 export const INDEXERS = {
   gitnexus: {
@@ -83,12 +84,25 @@ async function npx(args) {
   }
 }
 
+// What this machine lacks to carry out `run`, as {problem, fix}, or null.
+// Removing an index has no Node range of its own: it only needs npx.
+export function missingFor(run) {
+  const def = INDEXERS[run.tool];
+  if (run.step !== "remove" && !supportsNode(process.versions.node)) {
+    return { problem: `${def.name} needs Node ${def.node} and this is Node ${process.versions.node}`, fix: NODE_FIX };
+  }
+  if (!onPath("npx")) {
+    return { problem: `${def.name} needs npx and it is not on PATH`, fix: `${NODE_FIX}, which ships with npx` };
+  }
+  return null;
+}
+
 // null on success, else the reason in words.
 export async function runIndex(root, run) {
   const def = INDEXERS[run.tool];
-  if (run.step !== "remove" && !supportsNode(process.versions.node)) {
-    return `${def.name} needs Node ${def.node}; this is Node ${process.versions.node}`;
-  }
+  const missing = missingFor(run);
+  // A failed remove already ends with what to do: delete the directory.
+  if (missing) return run.step === "remove" ? missing.problem : `${missing.problem}; ${missing.fix}`;
   const failed = await npx(await argsFor(root, def, run.step));
   if (failed) return `npx ${def.pkg} ${failed}`;
   if (run.step === "remove") {

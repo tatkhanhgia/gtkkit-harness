@@ -18,10 +18,11 @@ import { fileURLToPath } from "node:url";
 import { diagnose } from "./doctor.mjs";
 import { KitError, UsageError } from "./errors.mjs";
 import { execute } from "./execute.mjs";
-import { describeRun, runIndex } from "./indexer.mjs";
+import { INDEXERS, describeRun, missingFor, runIndex } from "./indexer.mjs";
 import { ensureTargetDir } from "./fsafe.mjs";
 import { installedIds, readManifest } from "./manifest.mjs";
 import { planReconcile } from "./planner.mjs";
+import { onPath } from "./prereq.mjs";
 import { MANIFEST_REL, desiredState, loadRegistry } from "./registry.mjs";
 import { keptModules, leftOutNotes, resolveParams, resolveSelection } from "./selection.mjs";
 import { GUESSES, suggestParams } from "./suggest.mjs";
@@ -65,6 +66,30 @@ Exit codes: 0 success · 1 refused or problem found · 2 usage error`;
 const loadModules = () =>
   loadRegistry(process.env.HARNESS_KIT_MODULES_DIR || fileURLToPath(new URL("../modules/", import.meta.url)));
 
+// What this machine lacks for the plan, said before anything is written. Notes,
+// never refusals: the files install without any of it.
+function missingNotes(ids, runs) {
+  const notes = [];
+  for (const r of runs) {
+    const missing = missingFor(r);
+    if (!missing) continue;
+    const { name, dir } = INDEXERS[r.tool];
+    notes.push(
+      r.step === "remove"
+        ? `${missing.problem}, so the index will not be removed: delete ${dir} yourself.`
+        : `${missing.problem}, so the files will be installed but the ${name} index will not be built: ` +
+            `${missing.fix}, then run \`harness-kit update\`.`,
+    );
+  }
+  if (ids.length > 0 && !onPath("git")) {
+    notes.push(
+      "git is not on PATH, so any installed hook or script that calls git will not work until you install it " +
+        "(macOS: `xcode-select --install`, elsewhere: https://git-scm.com/downloads).",
+    );
+  }
+  return notes;
+}
+
 // `sources` carries the --param and --config values; `answers` the picker's.
 // `refresh` rebuilds indexes the kit owns (update).
 const planFor = (root, manifest, registry, sources = {}, refresh = false) => async (ids, answers) => {
@@ -76,6 +101,7 @@ const planFor = (root, manifest, registry, sources = {}, refresh = false) => asy
     const { from } = GUESSES[registry.modules.get(id).params.find((p) => p.name === name).suggest];
     plan.notices.unshift(`${key} = "${values[id][name]}", found in ${from} (to change it: --param ${key}=<value>)`);
   }
+  plan.notices.push(...missingNotes(ids, plan.runs));
   return plan;
 };
 
