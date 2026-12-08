@@ -1,6 +1,7 @@
 // Code indexes a module asks for with "index": the only commands harness-kit
 // runs. The command lines are fixed here, in the kit, never read from a module.
-// They run after the file actions with the user's environment and fetch the
+// They run after the file actions with the user's environment, minus the npm_*
+// variables of an outer npx that launched the kit, and fetch the
 // pinned package through npx, from a fresh empty temp directory with the
 // project's absolute path as argument: run inside the project, npx would honour
 // the project's .npmrc and node_modules, so a cloned repository could pick the
@@ -50,6 +51,18 @@ export async function describeRun(root, run) {
   return `${run.step} the ${def.name} index (${def.dir}): npx ${(await argsFor(root, def, run.step)).join(" ")}`;
 }
 
+// Run as `npx --package=<kit> harness-kit ...`, the kit inherits npm_* variables
+// that describe that outer npx call. The nested npx would take them as its own
+// options: npm_config_package makes it look for a `gitnexus@1.6.12` command in
+// the kit's package (exit 127), npm_config_call replaces the command, and
+// npm_config_local_prefix names the project. Drop those; keep the user's npm
+// settings (registry, cache, proxy) and everything else.
+const OUTER_NPX = /^npm_(config_(package|call|local_prefix)$|command$|lifecycle_|package_|execpath$|node_execpath$)/i;
+
+function childEnv(env) {
+  return Object.fromEntries(Object.entries(env).filter(([key]) => !OUTER_NPX.test(key)));
+}
+
 // Windows runs npx.cmd through cmd.exe, which expands % and ! even in quotes.
 const WIN_UNSAFE = /["%!\r\n]/;
 
@@ -61,7 +74,7 @@ async function npx(args) {
     return await new Promise((resolve) => {
       // Windows needs a shell for npx.cmd; quote every argument for it.
       const argv = win ? args.map((a) => `"${a}"`) : args;
-      const child = spawn(win ? "npx.cmd" : "npx", argv, { cwd, stdio: "inherit", shell: win });
+      const child = spawn(win ? "npx.cmd" : "npx", argv, { cwd, env: childEnv(process.env), stdio: "inherit", shell: win });
       child.on("error", (err) => resolve(err.code === "ENOENT" ? "npx not found on PATH" : err.message));
       child.on("close", (code, signal) => resolve(code === 0 ? null : `exited with ${signal ?? `code ${code}`}`));
     });

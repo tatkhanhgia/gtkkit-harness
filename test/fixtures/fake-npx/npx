@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-// Stands in for npx so tests never reach the network. Appends {cwd, args} to
+// Stands in for npx so tests never reach the network. Appends {cwd, args, npm}
+// (npm: the names of the npm_* variables it received, sorted) to
 // $FAKE_NPX_LOG, then acts out the two GitNexus commands the kit runs on the
 // path that follows them: analyze writes <path>/.gitnexus/gitnexus.json, remove
 // deletes <path>/.gitnexus. With FAKE_NPX_FAIL=1 either step exits 1 and
@@ -8,8 +9,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 
 const args = process.argv.slice(2);
+const npm = Object.keys(process.env).filter((k) => /^npm_/i.test(k)).sort();
 if (process.env.FAKE_NPX_LOG) {
-  fs.appendFileSync(process.env.FAKE_NPX_LOG, `${JSON.stringify({ cwd: process.cwd(), args })}\n`);
+  fs.appendFileSync(process.env.FAKE_NPX_LOG, `${JSON.stringify({ cwd: process.cwd(), args, npm })}\n`);
 }
 const step = args.find((a) => a === "analyze" || a === "remove");
 const dir = step && path.join(args[args.indexOf(step) + 1], ".gitnexus");

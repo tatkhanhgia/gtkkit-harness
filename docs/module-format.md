@@ -330,7 +330,12 @@ runs a command fixed in `src/indexer.mjs`, never one read from a module:
 
 `npx` runs with the user's environment from a fresh empty temp directory,
 never from the project: there it would read the project's `.npmrc` and
-`node_modules`, and a cloned repository could choose the code that runs. On
+`node_modules`, and a cloned repository could choose the code that runs.
+When the kit itself was started by `npx --package=<kit> harness-kit`, that
+npx's own variables (`npm_config_package`, `npm_config_call`,
+`npm_config_local_prefix`, `npm_command`, `npm_lifecycle_*`, `npm_package_*`,
+`npm_execpath`, `npm_node_execpath`) are not passed on: the nested `npx` would
+take them as its own options. Other `npm_config_*` settings pass through. On
 Windows `npx.cmd` needs `cmd.exe`; a project path containing `"`, `%` or `!`
 fails the run.
 
