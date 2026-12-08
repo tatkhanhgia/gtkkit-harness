@@ -86,7 +86,7 @@ một thư mục con và không có file `.java`) rồi điền sẵn trong TUI;
 | `tech-debt` | Lint `.harness/scripts/debt-lint.mjs` + workflow: baseline có nội dung phải trỏ (`debt`) tới mục nợ đang mở; mục đã đóng phải ghi số PR. | Node (CI tự cài) |
 | `commitlint` | Hook `commit-msg` (husky + commitlint) từ chối message không theo Conventional Commits. Chỉ chạy sau `npm install`; `--no-verify` bỏ qua được; CI không kiểm. | `package.json`, Node ≥ 22.12 |
 | `git-tools` | `.harness/bin/wt.mjs` (tạo/liệt kê/dọn worktree, từ chối dọn worktree bẩn), `next-version.mjs` (SemVer kế tiếp từ commit), quy tắc release (văn bản), hook chặn công cụ sửa file ghi sang worktree khác (lệnh shell không bị kiểm). | Node |
-| `gitnexus` | Skill hỏi đồ thị code GitNexus trước khi sửa (văn bản) + hook chặn `gitnexus analyze` dạng ghi đè skill/AGENTS.md; đăng ký MCP cho Claude Code. Kit không cài GitNexus hay index. **GitNexus là phần mềm bên thứ ba, giấy phép PolyForm Noncommercial 1.0.0** — tự kiểm cách bạn dùng có được phép không. | Node ^22.18 hoặc ≥ 24.11 |
+| `gitnexus` | Cài xong là có index: kit chạy `npx -y gitnexus@1.6.12 analyze <dự án> --index-only` (từ một thư mục tạm rỗng, để `.npmrc`/`node_modules` của dự án không đổi được thứ `npx` chạy) sau khi ghi file, `update` dựng lại index. Skill hỏi đồ thị code trước khi sửa (văn bản) + hook chặn `gitnexus analyze` dạng ghi đè skill/AGENTS.md; đăng ký MCP cho Claude Code, Codex/OpenCode dùng CLI. **Kit tải và chạy GitNexus — phần mềm bên thứ ba, giấy phép PolyForm Noncommercial 1.0.0** — tự kiểm cách bạn dùng có được phép không. | Node ^22.18 hoặc ≥ 24.11, `npx`, mạng lúc cài |
 | `anti-patterns` | Sổ lỗi lặp lại (seeded) + script nhắc các mục khớp file vừa đổi. Chỉ nhắc, luôn thoát 0. | Node |
 | `comment-lint` | Cảnh báo comment rác trong dòng vừa thêm (code bị comment, đánh dấu fold, nhắc kế hoạch, kể lại thay đổi). Chỉ cảnh báo; `--strict` mới làm đỏ. | Node |
 
@@ -105,7 +105,7 @@ Trên Windows cần bật symlink (Developer Mode, `git config core.symlinks tru
 | `install` (`init`) | Cài lõi + module đã chọn. Chạy lại không ghi thêm gì. |
 | `add <id>…` | Thêm module vào bản đã cài. |
 | `remove <id>…` | Gỡ module; từ chối nếu module khác còn cần nó. Không gỡ được lõi. Module phụ thuộc mà `add` tự kéo vào thì ở lại (gỡ `archunit-java` vẫn còn `ratchet`); muốn bỏ thì `remove` nó riêng. |
-| `update` | Khôi phục file kit bị thiếu, link hỏng, giá trị JSON bị mất; áp nội dung kit mới. |
+| `update` | Khôi phục file kit bị thiếu, link hỏng, giá trị JSON bị mất; áp nội dung kit mới; dựng lại index GitNexus do kit dựng. |
 | `doctor` | Chỉ đọc. Báo đúng file/link bị sửa, hỏng hoặc thiếu. |
 | `uninstall` | Gỡ mọi thứ kit ghi; giữ nguyên nội dung của bạn. |
 | `list` | Liệt kê module. |
@@ -168,6 +168,14 @@ Giới hạn đã biết:
   git config --unset core.hooksPath && rm -rf .husky/_
   npm install    # bỏ husky/commitlint khỏi node_modules và lock file
   ```
+- `gitnexus`: index ở `.gitnexus/`, GitNexus tự giữ nó ngoài commit (`.gitnexus/.gitignore`,
+  một dòng trong `.git/info/exclude`) và ghi dự án vào `~/.gitnexus/registry.json`. Chạy
+  index lỗi (mất mạng, Node không hợp, thiếu `npx`) thì file vẫn cài xong, lệnh in
+  `! FAILED` và thoát `1`; chạy lại `update` để dựng index. Kit kiểm phiên bản của Node
+  đang chạy kit, còn `npx` dùng `node` trên `PATH`. Không có gì tự làm mới index khi
+  commit: chạy `update` (hoặc lệnh `analyze` ở trên). `.gitnexus` có sẵn trước khi cài
+  là của bạn: kit không dựng lại, không xoá. Gỡ chỉ xoá index do kit dựng (qua
+  `gitnexus remove`); dòng trong `.git/info/exclude` ở lại.
 - Trên repo của organization, `ratchet` cần danh sách `approvers` trong `.harness/ratchet.json`
   ở nhánh gốc; chưa có thì không ai duyệt được (chủ repo là organization). PR thêm danh sách
   đầu tiên cũng không duyệt được bằng nhãn: admin merge vượt check, hoặc người có quyền đẩy

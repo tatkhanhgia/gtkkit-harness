@@ -1,6 +1,7 @@
 // Thin @clack/prompts wrapper over selection.mjs. Writes nothing itself.
 
 import * as prompts from "@clack/prompts";
+import { describeRun } from "./indexer.mjs";
 import { installedIds } from "./manifest.mjs";
 import { paramMatches } from "./registry.mjs";
 import { initialChoices, planSummary, resolveSelection, tuiModel } from "./selection.mjs";
@@ -36,7 +37,7 @@ async function askParams(registry, ids, flags, suggested, previous) {
 
 // Returns the plan to apply (it may carry refusals), or null when cancelled.
 // A refused selection can be changed and tried again.
-export async function chooseInteractively({ registry, manifest, planFor, suggest, flags, yes, dryRun }) {
+export async function chooseInteractively({ root, registry, manifest, planFor, suggest, flags, yes, dryRun }) {
   const model = tuiModel(registry);
   prompts.intro(`harness-kit install${dryRun ? " (dry-run)" : ""}`);
   const required = model.required.map((m) => `${m.label} (${m.hint})`).join("\n");
@@ -77,8 +78,9 @@ export async function chooseInteractively({ registry, manifest, planFor, suggest
     }
     const shown = plan.actions.filter((a) => !a.internal);
     const lines = planSummary(registry, installedIds(manifest), ids, picked, shown);
+    for (const r of plan.runs) lines.push(`run: ${await describeRun(root, r)}`);
     prompts.note([...lines, ...plan.notices.map((n) => `note: ${n}`)].join("\n"), "Plan");
-    if (shown.length > 0 && !yes && !dryRun) {
+    if ((shown.length > 0 || plan.runs.length > 0) && !yes && !dryRun) {
       const ok = await prompts.confirm({ message: "Apply these changes?" });
       if (prompts.isCancel(ok) || !ok) return cancelled();
     }

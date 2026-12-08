@@ -3,6 +3,7 @@
 
 import { parseBlocks } from "./blocks.mjs";
 import { KitError } from "./errors.mjs";
+import { INDEXERS } from "./indexer.mjs";
 import { decodeUtf8, entryAt, kindOf, linkEntry, readBytes, sha256 } from "./fsafe.mjs";
 import { describeEntry, parseStrict, recordState } from "./jsonmerge.mjs";
 import { SKILLS_DIR } from "./registry.mjs";
@@ -87,6 +88,15 @@ async function checkMergeFile(root, file, records, neverCreate, fail, warn) {
   }
 }
 
+// A missing index is a warning: the files work without it, and the run that
+// builds it can fail for reasons outside the project (network, Node version).
+async function checkIndex(root, record, lines, warn) {
+  const def = INDEXERS[record.tool];
+  if (record.preexisting) return checkYours(root, def.dir, warn);
+  if ((await entryAt(root, def.built)) === "file") lines.push(`ok    ${def.name} index built (${def.dir})`);
+  else warn(`index-missing: ${def.dir} — no finished ${def.name} index; run update to build it`);
+}
+
 // neverCreate: current merge ops with createFile false.
 export async function diagnose(root, manifest, neverCreate = []) {
   const lines = [];
@@ -119,6 +129,7 @@ export async function diagnose(root, manifest, neverCreate = []) {
     const records = manifest.merges.filter((r) => r.file === file);
     await check(() => checkMergeFile(root, file, records, neverCreate, fail, warn));
   }
+  for (const r of manifest.indexes ?? []) await check(() => checkIndex(root, r, lines, warn));
   if (!failed) lines.push("ok    no drift, no missing managed files, no path escapes detected");
   return { lines, failed };
 }

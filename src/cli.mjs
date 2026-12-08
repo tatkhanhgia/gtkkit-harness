@@ -2,7 +2,8 @@
 // harness-kit CLI: install modules from modules/<id>/ into a repository.
 //
 // Invariants:
-// - No command execution: no child_process, no eval.
+// - No eval. The only commands run are the index tools in indexer.mjs, after
+//   the file actions, for a module that declares "index".
 // - Every command plans first and writes nothing when the plan holds a refusal
 //   (drift, unsafe path, unparseable or conflicting JSON, bad manifest).
 // - Seeded files are user-owned: created once, never overwritten or deleted.
@@ -17,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import { diagnose } from "./doctor.mjs";
 import { KitError, UsageError } from "./errors.mjs";
 import { execute } from "./execute.mjs";
+import { describeRun, runIndex } from "./indexer.mjs";
 import { ensureTargetDir } from "./fsafe.mjs";
 import { installedIds, readManifest } from "./manifest.mjs";
 import { planReconcile } from "./planner.mjs";
@@ -64,10 +66,11 @@ const loadModules = () =>
   loadRegistry(process.env.HARNESS_KIT_MODULES_DIR || fileURLToPath(new URL("../modules/", import.meta.url)));
 
 // `sources` carries the --param and --config values; `answers` the picker's.
-const planFor = (root, manifest, registry, sources = {}) => async (ids, answers) => {
+// `refresh` rebuilds indexes the kit owns (update).
+const planFor = (root, manifest, registry, sources = {}, refresh = false) => async (ids, answers) => {
   const suggested = registry ? await suggestParams(root, registry, ids) : {};
   const { values, guessed } = resolveParams(registry, ids, { ...sources, manifest, answers, suggested });
-  const plan = await planReconcile(root, manifest, desiredState(registry, ids, values), VERSION);
+  const plan = await planReconcile(root, manifest, desiredState(registry, ids, values), VERSION, { refresh });
   for (const key of guessed) {
     const [id, name] = key.split(".");
     const { from } = GUESSES[registry.modules.get(id).params.find((p) => p.name === name).suggest];
@@ -102,20 +105,38 @@ async function finish(root, name, plan, opts, notes = []) {
     return 1;
   }
   const shown = plan.actions.filter((a) => !a.internal);
-  if (shown.length === 0) out.push("  (no actions — already in the desired state)");
+  const runs = plan.runs ?? [];
+  if (shown.length === 0 && runs.length === 0) out.push("  (no actions — already in the desired state)");
   else out.push(...shown.map(describe));
+  for (const r of runs) out.push(`  > run    ${await describeRun(root, r)}`);
   if (plan.keptSeeded?.length) out.push(`  kept (user-owned, never removed): ${plan.keptSeeded.join(", ")}`);
   if (plan.keptYours?.length) out.push(`  kept (yours, was there before the kit): ${plan.keptYours.join(", ")}`);
   for (const n of plan.notices ?? []) out.push(`  note: ${n}`);
   if (opts.dryRun) {
-    out.push(`dry-run: ${shown.length} action(s) planned, nothing written.`);
+    const ran = runs.length > 0 ? ` and ${runs.length} run(s)` : "";
+    out.push(`dry-run: ${shown.length} action(s)${ran} planned, nothing written or run.`);
     console.log(out.join("\n"));
     return 0;
   }
   console.log(out.join("\n"));
   const done = await execute(root, plan.actions);
   console.log(`done: ${done} action(s).`);
-  return 0;
+  // The files are in place whatever a run does; a failure is reported, not undone.
+  let failed = 0;
+  for (const r of runs) {
+    const why = await runIndex(root, r);
+    if (!why) {
+      console.log(`done: ${await describeRun(root, r)}`);
+      continue;
+    }
+    failed += 1;
+    const retry =
+      r.step === "remove"
+        ? " — the kit no longer tracks it; delete the index directory yourself"
+        : " — the files are installed; to build the index, run update again once that is fixed";
+    console.log(`! FAILED  ${r.step} ${r.tool} index: ${why}${retry}`);
+  }
+  return failed > 0 ? 1 : 0;
 }
 
 const isObject = (v) => v !== null && typeof v === "object" && !Array.isArray(v);
@@ -167,6 +188,7 @@ async function cmdInstall(opts) {
   let plan;
   if (interactive) {
     plan = await chooseInteractively({
+      root,
       registry,
       manifest,
       planFor: planFor(root, manifest, registry, { flags: opts.params }),
@@ -220,7 +242,7 @@ async function cmdUpdate(opts) {
   const registry = await loadModules();
   const kept = stillShipped(registry, installedIds(manifest));
   const ids = resolveSelection(registry, kept.ids);
-  const plan = await planFor(root, manifest, registry, { flags: opts.params })(ids);
+  const plan = await planFor(root, manifest, registry, { flags: opts.params }, true)(ids);
   return finish(root, "update", plan, opts, kept.notes);
 }
 

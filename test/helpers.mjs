@@ -29,9 +29,17 @@ export function sandbox(label) {
   };
 }
 
+// Found first on PATH, so no test runs the real npx (see fixtures/fake-npx/npx).
+export const FAKE_NPX = path.join(PKG_ROOT, "test", "fixtures", "fake-npx");
+
 // modules: null runs the CLI with its default modules directory.
-export function cli(args, { modules = FIXTURES, bin = CLI } = {}) {
-  const env = { ...process.env, HARNESS_KIT_MODULES_DIR: modules ?? "" };
+export function cli(args, { modules = FIXTURES, bin = CLI, env: extra = {} } = {}) {
+  const env = {
+    ...process.env,
+    ...extra,
+    HARNESS_KIT_MODULES_DIR: modules ?? "",
+    PATH: `${FAKE_NPX}${path.delimiter}${process.env.PATH}`,
+  };
   const res = spawnSync(process.execPath, [bin, ...args], { encoding: "utf8", env });
   return { status: res.status, stdout: res.stdout, stderr: res.stderr, out: res.stdout + res.stderr };
 }

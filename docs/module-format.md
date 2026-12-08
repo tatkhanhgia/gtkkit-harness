@@ -50,6 +50,7 @@ load a module set that violates this.
 | `skillLinkDirs` | array of dir paths | Adapter only. For every installed skill `<name>` the engine creates `<dir>/<name>` as a relative symlink to `.agents/skills/<name>`. |
 | `jsonMerge` | array of merge ops | See "JSON merge". |
 | `params` | array of param specs | Optional. See "Parameters". |
+| `index` | `"gitnexus"` | Optional. The engine builds this code index after install. See "Code index". |
 
 Unknown fields are refused, so typos fail loudly.
 
@@ -313,6 +314,52 @@ example `CLAUDE.md -> AGENTS.md`) is refused. Installed files do not keep an
 executable bit, so payload scripts are run through `node`. `npm pack` drops
 files named `.gitignore`, so a payload must not ship one.
 
+## Code index
+
+A module with `"index": "gitnexus"` gets a GitNexus index of the project in
+`.gitnexus/`. The kit does not write that directory: after the file actions it
+runs a command fixed in `src/indexer.mjs`, never one read from a module:
+
+- build or refresh: `npx -y gitnexus@1.6.12 analyze <project> --index-only`,
+  plus `--skip-git` when the project has no `.git`. `<project>` is the
+  absolute path. `npx` downloads GitNexus from the npm registry and GitNexus
+  writes `.gitnexus/`, `.gitnexus/.gitignore`, a line in `.git/info/exclude` and
+  its entry in `~/.gitnexus/registry.json` (`GITNEXUS_HOME` moves that one).
+- remove: `npx -y gitnexus@1.6.12 remove <project> --force`, which deletes
+  `.gitnexus/` and the registry entry. The `.git/info/exclude` line stays.
+
+`npx` runs with the user's environment from a fresh empty temp directory,
+never from the project: there it would read the project's `.npmrc` and
+`node_modules`, and a cloned repository could choose the code that runs. On
+Windows `npx.cmd` needs `cmd.exe`; a project path containing `"`, `%` or `!`
+fails the run.
+
+Rules:
+
+1. Ownership is decided before anything runs. No `.gitnexus` and no record:
+   the manifest records `{"tool": "gitnexus", "module": "gitnexus"}` and the
+   index is built. A `.gitnexus` already there with no record is the
+   project's: recorded `preexisting: true`, never built, refreshed or removed;
+   install prints a note, `doctor` `WARN kept-yours: .gitnexus`.
+2. `install` and `add` build a kit-owned index only when
+   `.gitnexus/gitnexus.json` is missing; `update` also refreshes one that is
+   present. `remove` of the module and `uninstall` run the remove command on a
+   kit-owned index, and only when `.gitnexus` is a directory: a symlink or
+   file there is kept with a note.
+3. A run that fails (no network, `npx` missing, Node outside
+   `^22.18.0 || >=24.11.0`, GitNexus error, no `gitnexus.json` afterwards) does
+   not undo the file actions. The command prints `! FAILED`, exits 1, and the
+   record stays, so the next `update` builds the index. A failed remove also
+   exits 1; the record is already gone, so delete `.gitnexus` by hand. An interrupted run is
+   the same. The Node check reads the Node running the kit; `npx` uses the
+   `node` on `PATH`.
+4. `--dry-run` prints each run as `> run` and runs nothing. The TUI lists runs
+   in the plan and asks before running one. Every build or refresh prints that
+   GitNexus is third-party, its package and its license.
+5. `doctor` reads only: `ok GitNexus index built` or
+   `WARN index-missing: .gitnexus`. It does not judge freshness; nothing
+   refreshes the index on commit.
+
 ## Manifest
 
 `.harness/manifest.json`, schema version 2:
@@ -330,7 +377,8 @@ files named `.gitignore`, so a payload must not ship one.
   "merges": [{ "file": "package.json", "module": "drift-lint", "op": "set", "pointer": "/scripts/harness:lint",
                "key": null, "keySha256": null, "valueSha256": "...", "preexisting": false, "released": false }],
   "mergeFiles": [{ "file": "package.json", "fileCreated": false, "createdPointers": [] }],
-  "createdDirs": [".harness", ".claude/skills"]
+  "createdDirs": [".harness", ".claude/skills"],
+  "indexes": [{ "tool": "gitnexus", "module": "gitnexus" }]
 }
 ```
 
@@ -338,7 +386,8 @@ files named `.gitignore`, so a payload must not ship one.
 `createdDirs` lists directories the kit created; each is removed when empty
 after a removal. `preexisting: true` (managed files and links only, absent
 otherwise) marks a path the project had before the kit; its `sha256` is the
-module's copy, not checked for drift.
+module's copy, not checked for drift. `indexes` is present only when a
+module with `index` is installed (see "Code index").
 Optional additive fields do not bump `schemaVersion`. A schema-1 manifest
 (harness-kit 0.1.x) is refused with a message telling the user to run
 `uninstall` with 0.1.x first.

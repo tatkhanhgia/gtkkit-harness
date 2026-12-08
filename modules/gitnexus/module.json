@@ -1,11 +1,12 @@
 {
   "id": "gitnexus",
   "title": "GitNexus code graph",
-  "description": "A skill for querying a GitNexus code graph before editing. GitNexus is third-party, licensed PolyForm Noncommercial 1.0.0 (check that your use is allowed) and needs Node ^22.18 or >=24.11.",
+  "description": "Builds a GitNexus code graph of the project at install and adds a skill for querying it before editing. The kit downloads and runs GitNexus (third-party, licensed PolyForm Noncommercial 1.0.0: check that your use is allowed), which needs Node ^22.18 or >=24.11.",
   "enforcement": ["hook"],
-  "enforcementNote": "The hook blocks `gitnexus analyze` in Claude Code and Codex shell calls unless it has --index-only, --watch, or both --skip-agents-md and --skip-skills without --skills; package scripts, wrappers and your own terminal are not covered. Querying the graph before editing is text only. The kit installs neither GitNexus nor an index. The MCP server is registered for Claude Code only (.mcp.json, gitnexus@1.6.12, fetched by npx on first start); an existing different `gitnexus` server entry makes install stop before writing anything.",
+  "enforcementNote": "The hook blocks `gitnexus analyze` in Claude Code and Codex shell calls unless it has --index-only, --watch, or both --skip-agents-md and --skip-skills without --skills; package scripts, wrappers and your own terminal are not covered. Querying the graph before editing is text only. Install, add and update run `npx -y gitnexus@1.6.12 analyze <project> --index-only` (with --skip-git in a folder without .git) after writing the files, from an empty temp directory so the project's .npmrc and node_modules cannot change what npx runs, so the index in .gitnexus/ exists when install ends; update rebuilds it. GitNexus keeps .gitnexus/ out of commits itself (.gitnexus/.gitignore, .git/info/exclude) and records the project in ~/.gitnexus/registry.json. If the run fails, the files stay installed, the command exits 1, and update builds the index again. remove and uninstall run `gitnexus remove <project> --force` on an index the kit built, only while .gitnexus is a directory; an index that was there before is kept and never rebuilt. Nothing refreshes the index on commit: run update. Codex and OpenCode use the CLI (npx -y gitnexus@1.6.12 query/context/impact). The MCP server is registered for Claude Code only (.mcp.json, gitnexus@1.6.12, fetched by npx on first start); an existing different `gitnexus` server entry makes install stop before writing anything.",
   "required": false,
   "requires": ["core", "runtime-hooks"],
+  "index": "gitnexus",
   "jsonMerge": [
     {
       "file": ".claude/settings.json",

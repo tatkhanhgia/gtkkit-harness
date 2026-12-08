@@ -9,16 +9,19 @@ GitNexus builds a graph of the code: symbols, who calls them and the flows that
 cross files. It is a third-party tool under the PolyForm Noncommercial 1.0.0
 license; confirm your project may use it.
 
-## Create or update the index
+## The index
+
+harness-kit built the index in `.gitnexus/` when it installed this skill.
+GitNexus keeps that folder out of commits. Nothing refreshes it on commit, and a
+stale index gives stale answers, so refresh it after large changes:
 
 ```sh
 npx -y gitnexus@1.6.12 analyze . --index-only
 ```
 
 Always pass `--index-only`. A plain `analyze` also rewrites `AGENTS.md`,
-`CLAUDE.md` and skill folders, which this project manages itself. The index
-lives in `.gitnexus/` and is not committed. Re-run after large changes; a stale
-index gives stale answers.
+`CLAUDE.md` and skill folders, which this project manages itself. In a folder
+without `.git`, add `--skip-git`.
 
 ## Before you edit
 
