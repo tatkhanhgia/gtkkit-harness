@@ -62,7 +62,7 @@ async function checkMergeFile(root, file, records, neverCreate, fail, warn) {
     const state = r.released ? "changed" : recordState(doc, r);
     const where = describeEntry(file, r);
     if (state === "drift") fail(`merge-drift: ${where} — element with this key was edited`);
-    else if (state === "changed") warn(`merge-released: ${where} — changed by you, the kit no longer manages it`);
+    else if (state === "changed") warn(`merge-released: ${where} — holds your value, the kit does not manage it`);
     else if (state === "missing") {
       const skipped =
         kind === "missing" &&

@@ -7,6 +7,7 @@ import { MARKER_PREFIX } from "./blocks.mjs";
 import { KitError } from "./errors.mjs";
 import { ancestors, decodeUtf8, isSafeRel, sha256 } from "./fsafe.mjs";
 import { getAt, hashValue, keyHash, pointerSegments } from "./jsonmerge.mjs";
+import { GUESSES } from "./suggest.mjs";
 
 export const MANIFEST_REL = ".harness/manifest.json";
 export const SKILLS_DIR = ".agents/skills";
@@ -16,8 +17,8 @@ const MODULE_FIELDS = [
   "id", "title", "description", "enforcement", "enforcementNote",
   "required", "requires", "skillLinkDirs", "jsonMerge", "params",
 ];
-const OP_FIELDS = ["file", "op", "pointer", "key", "value", "createFile", "ifModules"];
-const PARAM_FIELDS = ["name", "prompt", "pattern", "default"];
+const OP_FIELDS = ["file", "op", "pointer", "key", "value", "createFile", "ifModules", "onConflict"];
+const PARAM_FIELDS = ["name", "prompt", "pattern", "default", "suggest"];
 const PARAM_NAME_RE = /^[a-zA-Z][a-zA-Z0-9]{0,39}$/;
 const PARAM_REF = /\{\{param:([^{}]*)\}\}/g;
 
@@ -75,16 +76,18 @@ async function readTree(dir, label, prefix = "", out = new Map()) {
 function normalizeOp(raw, where) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) fail(`${where}: expected an object`);
   for (const k of Object.keys(raw)) if (!OP_FIELDS.includes(k)) fail(`${where}: unknown field "${k}"`);
-  const { file, op, pointer, key, value, createFile = true, ifModules = [] } = raw;
+  const { file, op, pointer, key, value, createFile = true, ifModules = [], onConflict = "refuse" } = raw;
   if (!isSafeRel(file) || file === MANIFEST_REL) fail(`${where}: unsafe "file"`);
   if (op !== "set" && op !== "append") fail(`${where}: "op" must be "set" or "append"`);
   if (!isOpPointer(pointer)) fail(`${where}: "pointer" must be an RFC 6901 pointer with no numeric or "-" segment`);
   if (!Object.hasOwn(raw, "value")) fail(`${where}: "value" is required`);
   if (typeof createFile !== "boolean") fail(`${where}: "createFile" must be a boolean`);
   if (!isStringArray(ifModules)) fail(`${where}: "ifModules" must be an array of ids`);
+  if (onConflict !== "refuse" && onConflict !== "keep") fail(`${where}: "onConflict" must be "refuse" or "keep"`);
   if (op === "set") {
     if (key !== undefined) fail(`${where}: "key" is only valid for "append"`);
   } else {
+    if (onConflict !== "refuse") fail(`${where}: "onConflict" is only valid for "set"`);
     if (typeof key !== "string" || (key !== "" && !key.startsWith("/"))) fail(`${where}: "append" needs "key"`);
     if (!getAt(value, key).found) fail(`${where}: "key" ${key} does not resolve inside "value"`);
   }
@@ -98,6 +101,7 @@ function normalizeOp(raw, where) {
     valueSha256: hashValue(value),
     createFile,
     ifModules,
+    onConflict,
   };
 }
 
@@ -118,7 +122,10 @@ function normalizeParam(raw, where) {
   if (Object.hasOwn(raw, "default") && (typeof raw.default !== "string" || !paramMatches(raw, raw.default))) {
     fail(`${where}: "default" must be a string that matches "pattern"`);
   }
-  return { name, prompt, pattern, default: raw.default };
+  if (Object.hasOwn(raw, "suggest") && !Object.hasOwn(GUESSES, raw.suggest)) {
+    fail(`${where}: "suggest" must be one of ${Object.keys(GUESSES).join(", ")}`);
+  }
+  return { name, prompt, pattern, default: raw.default, suggest: raw.suggest };
 }
 
 function loadParams(raw, seeded, id) {
@@ -281,14 +288,25 @@ function substitute(content, values) {
   return Buffer.from(content.toString("utf8").replace(PARAM_REF, fill));
 }
 
+// The selected modules to leave out so that `id` is not installed: `id` and
+// every selected module that needs it. null for a required module.
+function leaveOutFor(registry, ids, id) {
+  if (registry.modules.get(id).required) return null;
+  // "requires" has no cycles: the registry refuses them.
+  const needs = (other) => registry.modules.get(other).requires.some((dep) => dep === id || needs(dep));
+  return ids.filter((other) => other === id || needs(other));
+}
+
 // What the target must hold when exactly `ids` are installed ([] = nothing,
 // which needs no registry). `params` ({module: {name: value}}) fills seeded files.
+// Managed files, links and merge ops carry `leaveOut` for refusal messages.
 export function desiredState(registry, ids, params = {}) {
   const state = { ids, params, managed: new Map(), seeded: new Map(), blocks: new Map(), links: new Map(), ops: [] };
   const selected = ids.map((id) => registry.modules.get(id));
   const skills = selected.flatMap((m) => m.skills).sort();
   for (const m of selected) {
-    for (const [p, content] of m.managed) state.managed.set(p, { module: m.id, content, sha: sha256(content) });
+    const leaveOut = leaveOutFor(registry, ids, m.id);
+    for (const [p, content] of m.managed) state.managed.set(p, { module: m.id, leaveOut, content, sha: sha256(content) });
     for (const [p, template] of m.seeded) {
       const content = substitute(template, params[m.id] ?? {});
       state.seeded.set(p, { module: m.id, content, sha: sha256(content) });
@@ -300,11 +318,11 @@ export function desiredState(registry, ids, params = {}) {
     for (const dir of m.skillLinkDirs) {
       for (const name of skills) {
         const link = `${dir}/${name}`;
-        state.links.set(link, { module: m.id, target: linkTarget(link) });
+        state.links.set(link, { module: m.id, leaveOut, target: linkTarget(link) });
       }
     }
     for (const op of m.jsonMerge) {
-      if (op.ifModules.every((dep) => ids.includes(dep))) state.ops.push({ ...op, module: m.id });
+      if (op.ifModules.every((dep) => ids.includes(dep))) state.ops.push({ ...op, module: m.id, leaveOut });
     }
   }
   return state;

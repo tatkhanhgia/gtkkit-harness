@@ -20,9 +20,14 @@ export function resolveSelection(registry, chosen) {
 }
 
 // Values for every param of the selected modules, highest source first:
-// --param, --config, picker answers, manifest, default. `flags`, `config` and
-// `answers` are {module: {name: value}}.
-export function resolveParams(registry, ids, { manifest = null, flags = {}, config = {}, answers = {} } = {}) {
+// --param, --config, picker answers, manifest, a guess from the repository that
+// matches the pattern, default. `flags`, `config`, `answers` and `suggested` are
+// {module: {name: value}}. `guessed` lists the "<module>.<name>" set by a guess.
+export function resolveParams(
+  registry,
+  ids,
+  { manifest = null, flags = {}, config = {}, answers = {}, suggested = {} } = {},
+) {
   for (const [source, given] of [["--param", flags], ["--config params", config]]) {
     for (const [id, values] of Object.entries(given)) {
       if (!ids.includes(id)) throw new UsageError(`${source}: module "${id}" is not selected`);
@@ -35,12 +40,17 @@ export function resolveParams(registry, ids, { manifest = null, flags = {}, conf
   }
   const recorded = Object.fromEntries((manifest?.modules ?? []).map((m) => [m.id, m.params]));
   const out = {};
+  const guessed = [];
   for (const id of ids) {
     out[id] = {};
     for (const spec of registry.modules.get(id).params) {
       const key = `${id}.${spec.name}`;
       const from = (source) => (Object.hasOwn(source[id] ?? {}, spec.name) ? source[id][spec.name] : undefined);
-      const value = from(flags) ?? from(config) ?? from(answers) ?? from(recorded) ?? spec.default;
+      const given = from(flags) ?? from(config) ?? from(answers) ?? from(recorded);
+      const guess = from(suggested);
+      const useGuess = given === undefined && guess !== undefined && paramMatches(spec, guess);
+      if (useGuess) guessed.push(key);
+      const value = given ?? (useGuess ? guess : spec.default);
       if (value === undefined) {
         throw new UsageError(`${key} has no value — pass --param ${key}=<value> (install, add or update)`);
       }
@@ -56,11 +66,12 @@ export function resolveParams(registry, ids, { manifest = null, flags = {}, conf
       out[id][spec.name] = value;
     }
   }
-  return out;
+  return { values: out, guessed };
 }
 
+// The label carries the id: refusals and --modules name modules by id.
 export function tuiModel(registry) {
-  const entry = (m) => ({ value: m.id, label: m.title, hint: m.enforcement.join(", ") });
+  const entry = (m) => ({ value: m.id, label: `${m.title} [${m.id}]`, hint: m.enforcement.join(", ") });
   const all = [...registry.modules.values()];
   return {
     required: all.filter((m) => m.required).map(entry),

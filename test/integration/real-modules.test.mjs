@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import path from "node:path";
-import { PKG_ROOT, cli, readJson, readTxt, sandbox, writeTxt } from "../helpers.mjs";
+import { PKG_ROOT, cli, readJson, readTxt, refuses, sandbox, writeTxt } from "../helpers.mjs";
 
 const box = sandbox("integration");
 after(box.cleanup);
@@ -53,6 +53,32 @@ test("the guard hook is wired only for the adapters that are installed", () => {
   assert.deepEqual(wired(), [".codex/hooks.json"]);
   shipped(dir, "add", "claude-code");
   assert.deepEqual(wired(), [".claude/settings.json", ".codex/hooks.json"]);
+});
+
+test("commitlint keeps the commitlint and husky versions a project has; a different prepare script refuses", () => {
+  const dir = box.fixture("commitlint-versions");
+  const devDependencies = { "@commitlint/cli": "^20.2.0", "@commitlint/config-conventional": "^20.2.0", husky: "^9.0.0" };
+  const pkg = `${JSON.stringify({ name: "app", scripts: { prepare: "husky" }, devDependencies }, null, 2)}\n`;
+  writeTxt(dir, "package.json", pkg);
+
+  const out = shipped(dir, "install", "--modules", "commitlint").stdout;
+  for (const [name, version] of Object.entries(devDependencies)) {
+    const note = `note: kept package.json › devDependencies › ${name} = "${version}" (module commitlint suggests "`;
+    assert.ok(out.includes(note), `expected "${note}" in: ${out}`);
+  }
+  assert.equal(readTxt(dir, "package.json"), pkg);
+  assert.ok(readTxt(dir, ".husky/commit-msg").includes("commitlint"));
+  const report = shipped(dir, "doctor").stdout;
+  assert.match(report, /WARN {2}merge-released: package\.json › devDependencies › husky — holds your value/);
+  shipped(dir, "uninstall");
+  assert.equal(readTxt(dir, "package.json"), pkg);
+
+  // A script is run by the project, so a different one is not silently kept.
+  const other = box.fixture("commitlint-prepare");
+  writeTxt(other, "package.json", `${JSON.stringify({ name: "app", scripts: { prepare: "npm run build" } }, null, 2)}\n`);
+  refuses(other, ["install", "--modules", "commitlint"],
+    'package.json › scripts › prepare is "npm run build", module commitlint needs "husky" — ' +
+      "the kit never changes a value you set: change it yourself, or leave out commitlint", 1, { modules: null });
 });
 
 // Read from the registry so a new module is covered without editing these tests.
