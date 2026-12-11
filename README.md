@@ -22,35 +22,24 @@ Mũi tên lên/xuống để di chuyển, phím cách để chọn, Enter để 
 
 ## Máy mới (chưa có gì)
 
-Ba bước, làm một lần:
+Hai bước, làm một lần:
 
 1. **Cài Node 24 LTS** từ <https://nodejs.org> (`npm` và `npx` đi kèm Node). Kiểm:
    `node --version`, `npx --version`.
 2. **Cài git.** macOS: `xcode-select --install`; hệ khác:
    <https://git-scm.com/downloads>. Kiểm: `git --version`.
-3. **Đăng nhập GitHub cho git.** Repo `giatk-organization/gtkkit-harness` là private:
-   tài khoản GitHub của bạn phải được cấp quyền đọc, và git trên máy phải đăng nhập
-   được bằng tài khoản đó. Chọn một cách:
-   - HTTPS với [GitHub CLI](https://cli.github.com): `gh auth login`, chọn HTTPS và
-     đồng ý dùng đăng nhập này cho git (hoặc chạy thêm `gh auth setup-git`). Kiểm:
-     `git ls-remote https://github.com/giatk-organization/gtkkit-harness.git`;
-   - SSH key đã thêm vào tài khoản GitHub (npm tự thử SSH khi HTTPS không được). Kiểm:
-     `git ls-remote ssh://git@github.com/giatk-organization/gtkkit-harness.git`.
-
-   Lệnh kiểm in ra danh sách ref là đạt.
-
-Xong ba bước thì chạy lệnh ở mục ngay dưới.
+Xong hai bước thì chạy lệnh ở mục ngay dưới.
 
 ## Cài thẳng từ GitHub (một lệnh)
 
 Chạy trong thư mục gốc của dự án; không cần clone kit hay thêm gì vào `package.json`:
 
 ```bash
-npx --yes --package=git+https://github.com/giatk-organization/gtkkit-harness.git harness-kit install
+npx --yes --package=git+https://github.com/tatkhanhgia/gtkkit-harness.git harness-kit install
 ```
 
-Cần Node ≥ 20.12, git trong `PATH` và quyền đọc repo private (npm tải kit bằng git
-với đăng nhập git của bạn) — máy chưa có thì làm ba bước ở "Máy mới" phía trên.
+Cần Node ≥ 20.12 và git trong `PATH` (npm tải kit bằng git; repo public nên không cần
+đăng nhập) — máy chưa có thì làm hai bước ở "Máy mới" phía trên.
 
 `--yes` chỉ để npx khỏi hỏi trước khi tải kit; `install` vẫn mở TUI. Thay `install`
 bằng `doctor`, `update`, `uninstall`… để chạy lệnh khác (bảng "Lệnh" bên dưới). Chỗ
@@ -64,16 +53,16 @@ kit in `harness-kit update` nghĩa là chạy lại lệnh trên với `update` 
 | `command not found: npx`, hoặc `env: node: No such file or directory` | Chưa có Node, hoặc `node` không nằm trong `PATH` | Bước 1 |
 | `harness-kit needs Node 20.12.0 or newer and this is Node …` | Node quá cũ | Bước 1 |
 | `npm error syscall spawn git` | Chưa có git | Bước 2 |
-| **Không in gì cả**, quay về dấu nhắc (`echo $?` ra `128`) | git không tải được repo, thường do chưa có quyền hoặc chưa đăng nhập; `npx` nuốt mất lỗi của git | Bước 3 |
+| **Không in gì cả**, quay về dấu nhắc (`echo $?` ra `128`) | git không tải được repo (mạng, proxy, tường lửa); `npx` nuốt mất lỗi của git | Xem lệnh bên dưới |
 
 Với trường hợp im lặng, xem lỗi thật bằng lệnh sau (không ghi file nào vào dự án):
 
 ```bash
-npm pack --dry-run git+https://github.com/giatk-organization/gtkkit-harness.git
+npm pack --dry-run git+https://github.com/tatkhanhgia/gtkkit-harness.git
 ```
 
 Nó in `npm error An unknown git error occurred` kèm dòng của git, ví dụ
-`Permission denied (publickey)` hay `Could not read from remote repository`.
+`Could not resolve host` hay `Could not read from remote repository`.
 
 ## Cài vào dự án thật (từ file gói)
 
